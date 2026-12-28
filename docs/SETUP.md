@@ -134,6 +134,40 @@ container is recreated. A record with `permissive=1` describes an operation allo
 through by permissive mode. A record with `permissive=0` means enforcement denied that
 operation. The application may have a working fallback.
 
+### NVIDIA transcoding in containers
+
+For Jellyfin with NVENC, first expose the selected GPU through Podman
+(for example, `--device nvidia.com/gpu=0` with NVIDIA CDI). Keep SELinux
+labeling enabled. Check the process type and the host device labels.
+
+```powershell
+podman inspect --format '{{.ProcessLabel}}' jellyfin
+matchpathcon -V /dev/nvidiactl /dev/nvidia0 /dev/nvidia-uvm
+getsebool tempest_container_gpu container_use_dri
+```
+
+`tempest_container_gpu` defaults off. Enabling it lets **all** processes in
+`container_t` read, write, issue ioctls and map reachable character devices
+labeled `xserver_misc_device_t`. This includes NVIDIA nodes and other devices
+such as `/dev/kfd`. Expose only the devices each workload needs. The switch
+preserves MCS checks and leaves device creation and relabeling unchanged.
+For DRM render nodes labeled `dri_device_t`, review the separate upstream
+`container_use_dri` switch.
+
+With the updated policy and utilities installed, try a runtime change and
+encode one synthetic frame with the official Jellyfin image.
+
+```powershell
+setempest bool container_gpu on --runtime
+podman exec jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -v error -init_hw_device cuda=cu:0 -f lavfi -i color=size=320x240 -frames:v 1 -c:v hevc_nvenc -f null -
+```
+
+Check for exit status zero. Under enforcement, play a video that requires
+transcoding and verify that Jellyfin uses NVENC. Check for new FFmpeg denials
+if playback fails. To save the setting, run `setempest bool container_gpu on`.
+Use `setempest bool container_gpu off --runtime` to undo a trial or
+`setempest bool container_gpu off` to disable a saved setting.
+
 ### Optional metadata access for the compatibility profile
 
 Container health checks can trigger repeated `container_t` to

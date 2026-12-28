@@ -1,5 +1,44 @@
 # TEMPEST validation
 
+## Container GPU access
+
+The [Podman procedure](SETUP.md#nvidia-transcoding-in-containers) targets
+`container_t` with the default-off `tempest_container_gpu` switch.
+
+- Under enforcement with the earlier policy, Jellyfin 13.0.0 in rootless
+  Podman failed CUDA initialization with FFmpeg 8.1.3 exit 187. The NVIDIA
+  devices were mounted and correctly labeled. Opening them returned access
+  denied. Both H.264 and HEVC encoded on the host GPU and in software inside
+  the container. With the host permissive, Jellyfin's FFmpeg decoded synthetic
+  H.264 using CUDA and encoded HEVC using NVENC.
+- With `strace` injecting `EACCES` on opens of `/proc/driver/nvidia/params`
+  and `/proc/sys/vm/mmap_min_addr`, host FFmpeg still encoded HEVC using NVENC.
+  The new policy keeps `user_tmpfs_t` and `sysctl_vm_t` file reads denied.
+- Compared with `64b74c4` using refpolicy `dcedb06d3650`, checkpolicy and
+  libsepol 3.11 and SETools 4.7.1. Both builds used the recipe's modular
+  Arch MCS configuration with systemd, 1,024 categories and warnings as
+  errors. `sediff` found only the new boolean and one conditional grant
+  from `container_t` to `xserver_misc_device_t:chr_file` for
+  `append getattr ioctl lock map open read write`. File contexts matched. The new compiled
+  test failed on the old policy and passed for both login paths on the new
+  policy. A separate `APPS_OFF=unconfined` build and validation passed.
+- In a networkless QEMU guest, a process in `container_t:s0:c1,c2` tried
+  three synthetic character devices backed by the zero driver. Under
+  enforcement, opening the GPU-labeled device at `s0` failed by default.
+  With the switch enabled, open, read, write and mmap succeeded. The same
+  type at `s0:c3,c4` and generic `device_t` stayed inaccessible in both runs.
+  Physical NVIDIA playback with the changed policy under enforcement remains
+  unverified.
+- `make policy`, `make utils`, `make test`, manifest and package metadata
+  checks passed. The compiled checks also passed after importing the
+  packaged modules at priority 100 into a private store with `--noreload`.
+  The existing ownership and appconfig warnings remain.
+- Full `sechecker` runs timed out after 300 seconds on the baseline and
+  240 seconds on the changed build. The first ten checks reported the
+  same 103 findings. SELint reported the same 13 S-001 and one S-010
+  findings. Codespell flagged the same path in `authlogin.fc` and its
+  generated copies on both builds.
+
 ## 0.0.3 manager and utilities
 
 The release archives are in `dist/`.
