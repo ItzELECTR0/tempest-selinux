@@ -1,12 +1,12 @@
 SHELL := /usr/bin/bash
 export PKGDEST := $(CURDIR)/dist
 
-.PHONY: all policy utils manager test
-all: policy utils manager
+.PHONY: all policy utils manager meta test
+all: policy utils manager meta
 
-policy utils manager:
+policy utils manager meta:
 	mkdir -p "$(PKGDEST)"
-	cd tempest-selinux-$@ && makepkg -f
+	cd tempest-selinux$(if $(filter meta,$@),,-$@) && makepkg -f
 
 test:
 	cd tempest-selinux-utils && zig fmt --check build.zig cli/*.zig && zig build test && zig build

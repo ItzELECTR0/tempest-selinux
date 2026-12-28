@@ -27,7 +27,7 @@ if (( $# )); then
     fi
 fi
 
-packages=(tempest-selinux-{policy,utils,manager})
+packages=(tempest-selinux-{policy,utils,manager} tempest-selinux)
 for dir in dist "${packages[@]}"; do
     if [[ -L $dir ]]; then
         echo "Refusing to clean a symlinked directory: $dir" >&2

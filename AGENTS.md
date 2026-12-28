@@ -3,6 +3,8 @@
 TEMPEST is a monorepo for SELinux on Arch Linux. The experimental policy lives in
 `tempest-selinux-policy/`. The standalone `setempest` CLI lives in `tempest-selinux-utils/`.
 The Qt Quick frontend in `tempest-selinux-manager/` depends on the utilities.
+The `tempest-selinux/` metapackage pulls in all three components. Release scripts
+live in `release/`.
 
 Read the relevant topics before editing and follow applicable global instructions.
 Keep the project name uppercase and package, command and store names lowercase.

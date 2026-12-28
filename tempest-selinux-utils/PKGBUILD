@@ -3,6 +3,7 @@ pkgname=tempest-selinux-utils
 pkgver=0.0.1
 pkgrel=1
 pkgdesc='TEMPEST SELinux boolean, login and runtime labeling utilities'
+url='https://github.com/ItzELECTR0/tempest-selinux'
 arch=(x86_64)
 license=('GPL-2.0-only')
 depends=(libselinux libsemanage json-c policycoreutils selinux-python systemd procps-ng glibc)

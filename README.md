@@ -27,6 +27,7 @@ Again, contributions are more than welcome. I'd prefer those over donations hone
 
 ## Guides & Resources
 
+- [Install from the signed pacman repository or the AUR](docs/REPOSITORY.md)
 - [Build the packages](docs/USAGE.md#build-locally)
 - [Install or migrate to TEMPEST](docs/SETUP.md)
 - [Use the manager and CLI](docs/USAGE.md)

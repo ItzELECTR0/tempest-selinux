@@ -4,6 +4,7 @@ pkgver=0.0.1
 pkgrel=20261020
 _revision=dcedb06d365001069ebbaf2b3582d197669f2279
 pkgdesc='TEMPEST modular Arch SELinux reference policy with Podman MCS support'
+url='https://github.com/ItzELECTR0/tempest-selinux'
 arch=(any)
 license=('GPL-2.0-only')
 groups=(selinux)
@@ -39,17 +40,20 @@ _make_policy() {
 }
 
 prepare() {
-    local repo="$startdir/refpolicy" patch
+    local repo="$startdir/refpolicy"
     [[ -f $repo/.git && $(git -C "$repo" rev-parse HEAD) == "$_revision" ]] || {
         echo 'Initialize the pinned refpolicy submodule with git submodule update --init.' >&2
         return 1
     }
-    # Rebuild from the pinned tree, leaving the developer checkout untouched.
+    git -C "$repo" archive -o "$srcdir/refpolicy.tar" "$_revision"
+    _prepare_tree
+}
+
+_prepare_tree() {
+    local patch tree
     (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")
     cp "$startdir/tests/check-policy.c" "$srcdir/"
-    local tree
     tree=$(mktemp -d "$srcdir/refpolicy.XXXXXXXX")
-    git -C "$repo" archive -o "$srcdir/refpolicy.tar" "$_revision"
     tar -xf "$srcdir/refpolicy.tar" -C "$tree"
     ln -sfnT "$tree" "$srcdir/tree"
     cd "$tree"

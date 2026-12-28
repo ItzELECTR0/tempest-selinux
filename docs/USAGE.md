@@ -84,13 +84,16 @@ git submodule update --init
 ./build-all.sh
 ```
 
-By default, the script builds and checks all three packages without installing
-them. It replaces the TEMPEST archives in `dist/` only after all three builds
+By default, the script builds and checks all four packages without installing
+them. It replaces the TEMPEST archives in `dist/` only after all four builds
 succeed.
 It also clears TEMPEST archives left in the package directories by `makepkg`.
 Move any archives you want for rollback to a separate directory first.
 
-Run `./build-all.sh --install` (or `./build-all.sh -i`) to install all three
+The `tempest-selinux` metapackage depends on the policy, utilities and manager.
+See [repository setup](REPOSITORY.md) for prebuilt packages or the AUR.
+
+Run `./build-all.sh --install` (or `./build-all.sh -i`) to install all four
 packages together after a successful build. The script prefers `paru -U`,
 then `yay -U`, then `doas pacman -U` or `sudo pacman -U`.
 
@@ -98,7 +101,7 @@ Build trees and caches are temporary. A successful run also clears the packages'
 old `src/`, `pkg/`, `.zig-cache/` and `zig-out/` directories and the manager's
 `build/` directory.
 
-For development, `make policy`, `make utils` and `make manager` build individual
+For development, `make policy`, `make utils`, `make manager` and `make meta` build individual
 packages. Run the full local test suite separately.
 
 ```bash
@@ -110,13 +113,13 @@ make test
 Use the [migration guide](SETUP.md) first for backups or an initial policy
 switch. For an existing TEMPEST installation, keep an administrator console open,
 stop games and close the launchers. Check for temporary boolean settings you
-depend on. From the project root in PowerShell, install the three packages
-together. Leave off the manager for a CLI-only system.
+depend on. From the project root in PowerShell, install the three components
+and metapackage together. For a CLI-only system, omit the manager and metapackage.
 
 ```powershell
 sestatus
 getsebool tempest_ssh_unconfined tempest_user_podman dbus_broker_system_bus
-sudo pacman -U ./dist/tempest-selinux-policy-0.0.1-20261020-any.pkg.tar.zst ./dist/tempest-selinux-utils-0.0.1-1-x86_64.pkg.tar.zst ./dist/tempest-selinux-manager-0.0.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./dist/tempest-selinux-policy-0.0.1-20261020-any.pkg.tar.zst ./dist/tempest-selinux-utils-0.0.1-1-x86_64.pkg.tar.zst ./dist/tempest-selinux-manager-0.0.1-1-x86_64.pkg.tar.zst ./dist/tempest-selinux-0.0.1-1-any.pkg.tar.zst
 setempest status
 sudo semodule -s tempest -lfull | Select-String ' tempest '
 setempest session check

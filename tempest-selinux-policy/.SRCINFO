@@ -2,6 +2,7 @@ pkgbase = tempest-selinux-policy
 	pkgdesc = TEMPEST modular Arch SELinux reference policy with Podman MCS support
 	pkgver = 0.0.1
 	pkgrel = 20261020
+	url = https://github.com/ItzELECTR0/tempest-selinux
 	install = tempest-selinux-policy.install
 	arch = any
 	groups = selinux

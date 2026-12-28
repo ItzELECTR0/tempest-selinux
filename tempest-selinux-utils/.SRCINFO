@@ -2,6 +2,7 @@ pkgbase = tempest-selinux-utils
 	pkgdesc = TEMPEST SELinux boolean, login and runtime labeling utilities
 	pkgver = 0.0.1
 	pkgrel = 1
+	url = https://github.com/ItzELECTR0/tempest-selinux
 	arch = x86_64
 	license = GPL-2.0-only
 	checkdepends = desktop-file-utils
