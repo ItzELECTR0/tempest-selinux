@@ -1,0 +1,124 @@
+diff --git a/policy/modules/admin/logrotate.te b/policy/modules/admin/logrotate.te
+index 287941776..91afc3553 100644
+--- a/policy/modules/admin/logrotate.te
++++ b/policy/modules/admin/logrotate.te
+@@ -254,6 +254,11 @@ optional_policy(`
+ 	su_exec(logrotate_t)
+ ')
+ 
++optional_policy(`
++	systemd_connect_machined(logrotate_t)
++	systemd_read_userdb_runtime_sockets(logrotate_t)
++')
++
+ optional_policy(`
+ 	varnishd_manage_log(logrotate_t)
+ ')
+diff --git a/policy/modules/services/dnsmasq.te b/policy/modules/services/dnsmasq.te
+index ff66c5763..a078afbcb 100644
+--- a/policy/modules/services/dnsmasq.te
++++ b/policy/modules/services/dnsmasq.te
+@@ -131,6 +131,8 @@ optional_policy(`
+ ')
+ 
+ optional_policy(`
++	systemd_connect_machined(dnsmasq_t)
++	systemd_read_userdb_runtime_sockets(dnsmasq_t)
+ 	systemd_read_resolved_runtime(dnsmasq_t)
+ 	systemd_list_resolved_runtime(dnsmasq_t)
+ 	systemd_watch_resolved_runtime_dirs(dnsmasq_t)
+diff --git a/policy/modules/services/policykit.te b/policy/modules/services/policykit.te
+index 82e9d5557..cfb939d54 100644
+--- a/policy/modules/services/policykit.te
++++ b/policy/modules/services/policykit.te
+@@ -133,6 +133,9 @@ optional_policy(`
+ ')
+ 
+ optional_policy(`
++	init_get_system_status(policykit_t)
++	systemd_read_userdb_runtime_sockets(policykit_t)
++
+ 	# for /run/systemd/machines
+ 	systemd_connect_machined(policykit_t)
+ 	systemd_read_machines(policykit_t)
+diff --git a/policy/modules/services/virt.te b/policy/modules/services/virt.te
+index 0f6dc341e..6b9d4a85e 100644
+--- a/policy/modules/services/virt.te
++++ b/policy/modules/services/virt.te
+@@ -1161,6 +1161,7 @@ manage_files_pattern(virt_leaseshelper_t, virt_runtime_t, virt_runtime_t)
+ files_runtime_filetrans(virt_leaseshelper_t, virt_runtime_t, file)
+ 
+ kernel_dontaudit_read_system_state(virt_leaseshelper_t)
++kernel_getattr_proc(virt_leaseshelper_t)
+ kernel_read_kernel_sysctls(virt_leaseshelper_t)
+ 
+ # Read /sys/devices/system/node/node*/meminfo
+diff --git a/policy/modules/system/logging.te b/policy/modules/system/logging.te
+index cb0700938..4f668f7a8 100644
+--- a/policy/modules/system/logging.te
++++ b/policy/modules/system/logging.te
+@@ -552,6 +552,9 @@ ifdef(`init_systemd',`
+ 	init_read_runtime_symlinks(syslogd_t)
+ 	init_read_runtime_files(syslogd_t)
+ 	init_read_state(syslogd_t)
++	# journald resolves /run/systemd/units/invocation:* links.
++	init_search_units(syslogd_t)
++	init_read_generic_units_symlinks(syslogd_t)
+ 	# receive initramfs journald sockets:
+ 	init_rw_stream_sockets(syslogd_t)
+ 	init_rw_dgram_sockets(syslogd_t)
+diff --git a/policy/modules/system/selinuxutil.te b/policy/modules/system/selinuxutil.te
+index 2c4f79391..0d28a4f36 100644
+--- a/policy/modules/system/selinuxutil.te
++++ b/policy/modules/system/selinuxutil.te
+@@ -678,6 +678,7 @@ files_dontaudit_read_all_symlinks(setfiles_t)
+ 
+ fs_getattr_all_xattr_fs(setfiles_t)
+ fs_getattr_cgroup(setfiles_t)
++fs_getattr_dos_fs(setfiles_t)
+ fs_getattr_memory_pressure(setfiles_t)
+ fs_getattr_nfs(setfiles_t)
+ fs_getattr_pstore_dirs(setfiles_t)
+diff --git a/policy/modules/system/systemd.if b/policy/modules/system/systemd.if
+index 2e2e811d8..d0901d06c 100644
+--- a/policy/modules/system/systemd.if
++++ b/policy/modules/system/systemd.if
+@@ -1811,6 +1811,24 @@ interface(`systemd_manage_userdb_runtime_symlinks', `
+ 	manage_lnk_files_pattern($1, systemd_userdbd_runtime_t, systemd_userdbd_runtime_t)
+ ')
+ 
++########################################
++## <summary>
++##	Read systemd user database socket nodes during provider discovery.
++## </summary>
++## <param name="domain">
++##	<summary>
++##	Domain allowed access.
++##	</summary>
++## </param>
++#
++interface(`systemd_read_userdb_runtime_sockets',`
++	gen_require(`
++		type systemd_userdbd_runtime_t;
++	')
++
++	allow $1 systemd_userdbd_runtime_t:sock_file read;
++')
++
+ ########################################
+ ## <summary>
+ ##  Manage socket files under /run/systemd/userdb .
+diff --git a/policy/modules/system/systemd.te b/policy/modules/system/systemd.te
+index 90a1866fd..597d9e3ba 100644
+--- a/policy/modules/system/systemd.te
++++ b/policy/modules/system/systemd.te
+@@ -2282,7 +2282,9 @@ seutil_read_file_contexts(systemd_tmpfiles_t)
+ sysnet_manage_config(systemd_tmpfiles_t)
+ sysnet_relabel_config(systemd_tmpfiles_t)
+ 
++systemd_connect_machined(systemd_tmpfiles_t)
+ systemd_log_parse_environment(systemd_tmpfiles_t)
++systemd_read_userdb_runtime_sockets(systemd_tmpfiles_t)
+ 
+ userdom_manage_user_runtime_root_dirs(systemd_tmpfiles_t)
+ userdom_relabel_user_runtime_root_dirs(systemd_tmpfiles_t)

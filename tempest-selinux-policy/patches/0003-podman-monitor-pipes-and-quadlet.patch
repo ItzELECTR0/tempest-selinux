@@ -1,0 +1,122 @@
+diff --git a/policy/modules/services/container.te b/policy/modules/services/container.te
+index df0673b4d..1d2653806 100644
+--- a/policy/modules/services/container.te
++++ b/policy/modules/services/container.te
+@@ -1,5 +1,13 @@
+ policy_module(container)
+ 
++## <desc>
++##	<p>
++##	Allow standard I/O on inherited pipes from an unconfined container monitor.
++##	MCS dominance checks still apply.
++##	</p>
++## </desc>
++gen_tunable(tempest_container_stdio, true)
++
+ ## <desc>
+ ##	<p>
+ ##	Allow containers to execute read-only container files that
+@@ -650,6 +658,12 @@ optional_policy(`
+ 	rpm_read_db(container_t)
+ ')
+ 
++optional_policy(`
++	tunable_policy(`tempest_container_stdio',`
++		unconfined_rw_inherited_pipes(container_t)
++	')
++')
++
+ ########################################
+ #
+ # Init container local policy
+diff --git a/policy/modules/services/podman.if b/policy/modules/services/podman.if
+index 90984eaee..2a40c1e4a 100644
+--- a/policy/modules/services/podman.if
++++ b/policy/modules/services/podman.if
+@@ -259,6 +259,24 @@ interface(`podman_spec_rangetrans_conmon',`
+ 	')
+ ')
+ 
++########################################
++## <summary>
++##	Use conmon as an entry point for a process range transition.
++## </summary>
++## <param name="domain">
++##	<summary>
++##	Domain entered by executing conmon.
++##	</summary>
++## </param>
++#
++interface(`podman_conmon_entrypoint',`
++	gen_require(`
++		type conmon_exec_t;
++	')
++
++	allow $1 conmon_exec_t:file entrypoint;
++')
++
+ ########################################
+ ## <summary>
+ ##	Use PIDFD file descriptors from podman.
+diff --git a/policy/modules/system/systemd.fc b/policy/modules/system/systemd.fc
+index 505a054ff..01c1c7586 100644
+--- a/policy/modules/system/systemd.fc
++++ b/policy/modules/system/systemd.fc
+@@ -20,6 +20,7 @@
+ /usr/bin/systemd-notify			--	gen_context(system_u:object_r:systemd_notify_exec_t,s0)
+ 
+ # Systemd generators
++/usr/lib/podman/quadlet										--	gen_context(system_u:object_r:systemd_generator_exec_t,s0)
+ /usr/lib/systemd/system-environment-generators/.*				--	gen_context(system_u:object_r:systemd_generator_exec_t,s0)
+ /usr/lib/systemd/system-generators/.*							--	gen_context(system_u:object_r:systemd_generator_exec_t,s0)
+ /usr/lib/systemd/user-environment-generators/.*					--	gen_context(system_u:object_r:systemd_generator_exec_t,s0)
+diff --git a/policy/modules/system/unconfined.if b/policy/modules/system/unconfined.if
+index 6c4856123..6db704c24 100644
+--- a/policy/modules/system/unconfined.if
++++ b/policy/modules/system/unconfined.if
+@@ -433,6 +433,25 @@ interface(`unconfined_dontaudit_read_pipes',`
+ 	dontaudit $1 unconfined_t:fifo_file read;
+ ')
+ 
++########################################
++## <summary>
++##	Use inherited unconfined pipes for standard I/O and terminal probes.
++##	The caller needs separate permission to use the file descriptors.
++## </summary>
++## <param name="domain">
++##	<summary>
++##	Domain allowed access.
++##	</summary>
++## </param>
++#
++interface(`unconfined_rw_inherited_pipes',`
++	gen_require(`
++		type unconfined_t;
++	')
++
++	allow $1 unconfined_t:fifo_file { ioctl read write };
++')
++
+ ########################################
+ ## <summary>
+ ##	Read and write unconfined domain unnamed pipes.
+diff --git a/policy/modules/system/unconfined.te b/policy/modules/system/unconfined.te
+index 169ecd759..fa21067dd 100644
+--- a/policy/modules/system/unconfined.te
++++ b/policy/modules/system/unconfined.te
+@@ -97,6 +97,15 @@ optional_policy(`
+ 	bootloader_run(unconfined_t, unconfined_r)
+ ')
+ 
++# Match the confined Podman launchers. Pipes created by conmon must not
++# inherit the desktop session's full MCS clearance.
++ifdef(`enable_mcs',`
++	optional_policy(`
++		podman_conmon_entrypoint(unconfined_t)
++		podman_spec_rangetrans_conmon(unconfined_t, s0)
++	')
++')
++
+ optional_policy(`
+ 	container_unconfined_role(unconfined, unconfined_t, unconfined_application_exec_domain, unconfined_r)
+ ')

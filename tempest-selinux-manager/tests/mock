@@ -1,0 +1,31 @@
+#!/usr/bin/bash
+set -eu
+if [[ $1 == --disable-internal-agent ]]; then
+    [[ "$2" == "$0" ]]
+    shift 2
+    case $TEST_MODE in
+        cancel) exit 126 ;;
+        deny) exit 127 ;;
+    esac
+    if [[ $1 == bool ]]; then
+        case $TEST_MODE in
+            stale) echo "BooleanChanged" >&2; exit 1 ;;
+            partial) echo "BooleanWriteUnverified" >&2; exit 1 ;;
+        esac
+        [[ "$*" == "bool tempest_user_admin on --expect off --expect-saved off" ]]
+        exit
+    fi
+    [[ "$*" == "status --json --saved" ]]
+    saved=true
+    value=off
+else
+    [[ "$*" == "status --json" ]]
+    saved=false
+    value=unknown
+fi
+if [[ $TEST_MODE == malformed ]]; then echo '{"schema":2}'; exit; fi
+mode=enforcing
+if [[ $TEST_MODE == disabled ]]; then mode=disabled; fi
+active=off
+if [[ $TEST_MODE == changed ]]; then active=on; fi
+echo "{\"schema\":1,\"store\":\"tempest\",\"context\":\"test\",\"mode\":\"$mode\",\"configured\":\"enforcing\",\"complete\":true,\"saved\":$saved,\"booleans\":[{\"name\":\"tempest_user_admin\",\"title\":\"Admin access\",\"active\":\"$active\",\"saved\":\"$value\"}]}"

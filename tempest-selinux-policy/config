@@ -1,0 +1,4 @@
+# Start permissive for migration and workload testing.
+# Set SELINUX=enforcing only after testing a live enforcing session.
+SELINUX=permissive
+SELINUXTYPE=tempest

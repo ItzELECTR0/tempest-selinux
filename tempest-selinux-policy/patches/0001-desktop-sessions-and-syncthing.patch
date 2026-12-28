@@ -1,0 +1,68 @@
+diff --git a/policy/modules/apps/syncthing.fc b/policy/modules/apps/syncthing.fc
+index e95b451e1..8db4417b6 100644
+--- a/policy/modules/apps/syncthing.fc
++++ b/policy/modules/apps/syncthing.fc
+@@ -1,3 +1,4 @@
+ /usr/bin/syncthing                      -- gen_context(system_u:object_r:syncthing_exec_t,s0)
+ 
+ HOME_DIR/\.config/syncthing(/.*)?          gen_context(system_u:object_r:syncthing_xdg_config_t,s0)
++HOME_DIR/\.local/state/syncthing(/.*)?     gen_context(system_u:object_r:syncthing_xdg_config_t,s0)
+diff --git a/policy/modules/apps/syncthing.te b/policy/modules/apps/syncthing.te
+index 7777c2b4d..013698ae3 100644
+--- a/policy/modules/apps/syncthing.te
++++ b/policy/modules/apps/syncthing.te
+@@ -62,3 +62,6 @@ miscfiles_read_localization(syncthing_t)
+ userdom_user_content_access_template(syncthing, syncthing_t)
+ 
+ userdom_use_user_terminals(syncthing_t)
++
++# Traverse ~/.local/state to reach the separately labeled state directory.
++xdg_search_data_dirs(syncthing_t)
+diff --git a/policy/modules/services/xserver.fc b/policy/modules/services/xserver.fc
+index 73d5edb36..c827cd06e 100644
+--- a/policy/modules/services/xserver.fc
++++ b/policy/modules/services/xserver.fc
+@@ -90,6 +90,8 @@ HOME_DIR/\.Xauthority.*	--	gen_context(system_u:object_r:xauth_home_t,s0)
+ 
+ /usr/bin/greetd	--	gen_context(system_u:object_r:xdm_exec_t,s0)
+ 
++/usr/share/sddm/scripts/(Xsession|wayland-session)	--	gen_context(system_u:object_r:xsession_exec_t,s0)
++
+ # xserver default configure bug: not FHS-compliant because not read-only !
+ /usr/share/X11/xkb(/.*)?	gen_context(system_u:object_r:xkb_var_lib_t,s0)
+ 
+diff --git a/policy/modules/services/xserver.te b/policy/modules/services/xserver.te
+index 4b0634cd3..490e7a591 100644
+--- a/policy/modules/services/xserver.te
++++ b/policy/modules/services/xserver.te
+@@ -26,6 +26,13 @@ gen_require(`
+ # Declarations
+ #
+ 
++## <desc>
++## <p>
++## Permit executable memory in the display manager domain for the SDDM helper.
++## </p>
++## </desc>
++gen_tunable(tempest_xdm_execmem, true)
++
+ ## <desc>
+ ## <p>
+ ## Allows the X server to use TCP/IP
+@@ -296,6 +303,7 @@ domain_use_interactive_fds(xauth_t)
+ files_read_etc_files(xauth_t)
+ files_search_runtime(xauth_t)
+ 
++fs_getattr_tmpfs(xauth_t)
+ fs_getattr_xattr_fs(xauth_t)
+ fs_search_auto_mountpoints(xauth_t)
+ 
+@@ -545,7 +553,7 @@ tunable_policy(`xdm_sysadm_login',`
+ #	allow xserver_t xdm_tmpfs_t:file rw_file_perms;
+ ')
+ 
+-tunable_policy(`xserver_gnome_xdm',`
++tunable_policy(`xserver_gnome_xdm || tempest_xdm_execmem',`
+ 	allow xdm_t self:process execmem;
+ ')
+ 

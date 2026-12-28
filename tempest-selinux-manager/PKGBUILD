@@ -1,0 +1,40 @@
+# Maintainer: ELECTRO
+pkgname=tempest-selinux-manager
+pkgver=0.0.1
+pkgrel=1
+pkgdesc='Qt Quick frontend for the TEMPEST SELinux utilities'
+arch=(x86_64)
+license=('GPL-2.0-only')
+depends=(qt6-base 'qt6-declarative>=6.10' qt6-svg polkit libselinux glibc gcc-libs)
+makedepends=('zig>=0.17' cmake ninja)
+checkdepends=(desktop-file-utils)
+source=(CMakeLists.txt build.zig sources.sha256)
+sha256sums=('20d43b70b556b1c251c8232ef45bad12f787498d122b7b03250192a9d1637f62'
+            '8e3df438d7c63fa99aaf359c6ed56f57901d2b55edb613d5837cfd82c40a591b'
+            '28a040d5d62b45d184b1872981b27f9328832276af249ea63db7de2b059aad93')
+
+prepare() {
+    (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")
+    mkdir -p core/src app ui tests data
+    cp "$startdir"/core/src/core.{h,zig} core/src/
+    cp "$startdir"/app/*.{cpp,h} app/
+    cp "$startdir"/ui/{*.qml,qmldir} ui/
+    cp "$startdir"/data/net.electris.TEMPEST.{svg,desktop} data/
+    cp "$startdir"/tests/{mock,bridge_test.cpp,appearance_test.cpp} tests/
+}
+
+build() {
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build --parallel 3
+}
+
+check() {
+    zig build test -j4
+    ctest --test-dir build --output-on-failure
+    desktop-file-validate data/net.electris.TEMPEST.desktop
+}
+
+package() {
+    depends+=('tempest-selinux-utils>=0.0.1')
+    DESTDIR="$pkgdir" cmake --install build
+}

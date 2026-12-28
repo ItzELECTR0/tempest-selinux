@@ -1,0 +1,3 @@
+[submodule "tempest-selinux-policy/refpolicy"]
+	path = tempest-selinux-policy/refpolicy
+	url = https://github.com/archlinuxhardened/selinux-policy-arch.git

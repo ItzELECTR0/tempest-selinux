@@ -1,0 +1,239 @@
+policy_module(tempest)
+
+########################################
+#
+# Declarations
+#
+
+## <desc>
+## <p>
+## Let applications in unconfined_t allocate executable memory for JIT code.
+## </p>
+## </desc>
+gen_tunable(tempest_unconfined_execmem, true)
+
+## <desc>
+## <p>
+## Let applications in unconfined_t create io_uring instances.
+## </p>
+## </desc>
+gen_tunable(tempest_unconfined_io_uring, true)
+
+## <desc>
+## <p>
+## Allow modified executable mappings of labeled Steam and Proton runtime files.
+## </p>
+## </desc>
+gen_tunable(tempest_steam_execmod, true)
+
+## <desc>
+## <p>
+## Run bundled Wine and Proton loaders in the Wine domain.
+## </p>
+## </desc>
+gen_tunable(tempest_wine_loaders, true)
+
+## <desc>
+## <p>
+## Let depmod build indexes in privately labeled mkinitcpio work directories.
+## </p>
+## </desc>
+gen_tunable(tempest_mkinitcpio, true)
+
+## <desc>
+## <p>
+## Allow confined user runtimes such as CoreCLR to map executable memfd pages.
+## </p>
+## </desc>
+gen_tunable(tempest_user_tmpfs_execute, true)
+
+## <desc>
+## <p>
+## Let user_t compositors query logind seats and use DRM devices.
+## </p>
+## </desc>
+gen_tunable(tempest_user_wayland, true)
+
+attribute tempest_gpu_creator;
+
+gen_require(`
+	type device_t, xserver_misc_device_t, kernel_t, init_t, initrc_t;
+')
+
+typeattribute kernel_t tempest_gpu_creator;
+typeattribute init_t tempest_gpu_creator;
+typeattribute initrc_t tempest_gpu_creator;
+
+type tempest_proton_graphics_t;
+userdom_user_home_content(tempest_proton_graphics_t)
+
+type tempest_proton_system_t;
+userdom_user_home_content(tempest_proton_system_t)
+
+type tempest_steam_runtime_t;
+userdom_user_home_content(tempest_steam_runtime_t)
+optional_policy(`
+	xdg_data_content(tempest_steam_runtime_t)
+')
+
+type tempest_mkinitcpio_tmp_t;
+files_tmp_file(tempest_mkinitcpio_tmp_t)
+
+type tempest_mkinitcpio_modules_t;
+files_tmp_file(tempest_mkinitcpio_modules_t)
+
+type tempest_profile_state_t;
+files_type(tempest_profile_state_t)
+
+type tempest_wine_loader_t;
+userdom_user_home_content(tempest_wine_loader_t)
+
+########################################
+#
+# Local policy
+#
+
+# The administrator and the rollback service share only the trial directory.
+manage_dirs_pattern({ init_t initrc_t }, tempest_profile_state_t, tempest_profile_state_t)
+manage_files_pattern({ init_t initrc_t }, tempest_profile_state_t, tempest_profile_state_t)
+
+optional_policy(`
+	gen_require(`
+		type tempest_admin_t;
+	')
+
+	files_var_lib_filetrans(tempest_admin_t, tempest_profile_state_t, dir, "tempest")
+	manage_dirs_pattern(tempest_admin_t, tempest_profile_state_t, tempest_profile_state_t)
+	manage_files_pattern(tempest_admin_t, tempest_profile_state_t, tempest_profile_state_t)
+')
+
+optional_policy(`
+	gen_require(`
+		type user_t, user_tmpfs_t;
+	')
+
+	# CoreCLR maps memfd:doublemapper. Leave execmod and execmem separate.
+	tunable_policy(`tempest_user_tmpfs_execute',`
+		allow user_t user_tmpfs_t:file execute;
+	')
+')
+
+optional_policy(`
+	gen_require(`
+		type user_t;
+	')
+
+	# libseat calls sd_session_is_active before requesting the DRM device.
+	tunable_policy(`tempest_user_wayland',`
+		systemd_read_logind_sessions_files(user_t)
+		dev_rw_dri(user_t)
+	')
+')
+
+optional_policy(`
+	gen_require(`
+		type user_dbusd_t;
+	')
+
+	systemd_user_manager_system_status(user, user_dbusd_t)
+')
+
+optional_policy(`
+	gen_require(`
+		type user_systemd_t, pipewire_runtime_t;
+	')
+
+	allow user_systemd_t pipewire_runtime_t:sock_file unlink;
+')
+
+optional_policy(`
+	gen_require(`
+		type kmod_t;
+	')
+
+	# The mkinitcpio drop-in labels the private path and module subtree separately.
+	tunable_policy(`tempest_mkinitcpio',`
+		allow kmod_t tempest_mkinitcpio_tmp_t:dir search;
+		allow kmod_t tempest_mkinitcpio_tmp_t:lnk_file read;
+		list_dirs_pattern(kmod_t, tempest_mkinitcpio_modules_t, tempest_mkinitcpio_modules_t)
+		manage_files_pattern(kmod_t, tempest_mkinitcpio_modules_t, tempest_mkinitcpio_modules_t)
+		allow kmod_t tempest_mkinitcpio_modules_t:file map;
+	')
+')
+
+optional_policy(`
+	gen_require(`
+		type unconfined_t;
+	')
+
+	typeattribute unconfined_t tempest_gpu_creator;
+	auth_runtime_filetrans_pam_runtime(unconfined_t, dir, "doas")
+	files_var_lib_filetrans(unconfined_t, tempest_profile_state_t, dir, "tempest")
+
+	# Proton replaces the graphics libraries on launch. Label the new inodes too.
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "d3d9.dll")
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "d3d10core.dll")
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "d3d11.dll")
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "d3d12.dll")
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "d3d12core.dll")
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "dxgi.dll")
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "nvapi.dll")
+	filetrans_pattern(unconfined_t, tempest_proton_system_t, tempest_proton_graphics_t, file, "nvapi64.dll")
+
+	tunable_policy(`tempest_steam_execmod',`
+		allow unconfined_t { tempest_proton_graphics_t tempest_steam_runtime_t }:file execmod;
+	')
+
+	tunable_policy(`tempest_unconfined_execmem',`
+		allow unconfined_t self:process execmem;
+	')
+
+	tunable_policy(`tempest_unconfined_io_uring',`
+		allow unconfined_t self:io_uring allowed;
+	')
+
+	optional_policy(`
+		gen_require(`
+			type wine_t;
+		')
+
+		# User-writable loaders must stay outside the system exec_type set.
+		tunable_policy(`tempest_wine_loaders',`
+			allow wine_t tempest_wine_loader_t:file entrypoint;
+			domtrans_pattern(unconfined_t, tempest_wine_loader_t, wine_t)
+			allow unconfined_t wine_t:process2 { nnp_transition nosuid_transition };
+		')
+	')
+')
+
+optional_policy(`
+	gen_require(`
+		type udev_t;
+	')
+
+	typeattribute udev_t tempest_gpu_creator;
+')
+
+optional_policy(`
+	gen_require(`
+		type xserver_t, xdm_t;
+	')
+
+	typeattribute xserver_t tempest_gpu_creator;
+	typeattribute xdm_t tempest_gpu_creator;
+')
+
+# NVIDIA creates these nodes from userspace, sometimes after the udev event.
+# Name transitions only set the creation label. Grant no device access here.
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidiactl";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia-modeset";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia-uvm";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia-uvm-tools";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia0";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia1";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia2";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia3";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia4";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia5";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia6";
+type_transition tempest_gpu_creator device_t:chr_file xserver_misc_device_t "nvidia7";

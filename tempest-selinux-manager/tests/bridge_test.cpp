@@ -1,0 +1,122 @@
+#include "bridge.h"
+#include <QTest>
+#include <QSignalSpy>
+#include <selinux/selinux.h>
+
+static int liveMode = 1;
+extern "C" int security_getenforce() { return liveMode; }
+
+class BridgeTest : public QObject {
+    Q_OBJECT
+private slots:
+    void malformed() {
+        qputenv("TEST_MODE", "malformed");
+        Bridge bridge;
+        bridge.request("overview", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        QVERIFY(bridge.failed() && !bridge.ready());
+    }
+
+    void disabled() {
+        qputenv("TEST_MODE", "disabled");
+        Bridge bridge;
+        bridge.request("overview", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        bridge.pollMode();
+        QCOMPARE(bridge.mode(), "disabled");
+    }
+
+    void liveEnforcement() {
+        qputenv("TEST_MODE", "success");
+        Bridge bridge;
+        bridge.request("overview", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        QCOMPARE(bridge.mode(), "enforcing");
+        bridge.request("saved", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        QVERIFY(bridge.snapshot()["saved"].toBool());
+        bridge.request("boolean", "tempest_user_admin", "on", false, false);
+        const auto cmd = bridge.command();
+        const auto snapshot = bridge.snapshot();
+        QSignalSpy changes(&bridge, &Bridge::modeChanged);
+        QSignalSpy updates(&bridge, &Bridge::updated);
+        bridge.pollMode();
+        QCOMPARE(changes.size(), 0);
+        liveMode = 0;
+        bridge.pollMode();
+        QCOMPARE(bridge.mode(), "permissive");
+        bridge.pollMode();
+        QCOMPARE(changes.size(), 1);
+        liveMode = -1;
+        bridge.pollMode();
+        QCOMPARE(bridge.mode(), "unknown");
+        liveMode = 1;
+        bridge.pollMode();
+        QCOMPARE(bridge.mode(), "enforcing");
+        QCOMPARE(changes.size(), 3);
+        QCOMPARE(updates.size(), 0);
+        QCOMPARE(bridge.command(), cmd);
+        QCOMPARE(bridge.snapshot(), snapshot);
+        bridge.cancel();
+    }
+
+    void edit_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("cancel") << "cancel" << "cancelled";
+        QTest::newRow("deny") << "deny" << "Authorization failed";
+        QTest::newRow("stale") << "stale" << "BooleanChanged";
+        QTest::newRow("partial") << "partial" << "BooleanWriteUnverified";
+        QTest::newRow("commit") << "success" << "";
+    }
+
+    void edit() {
+        QFETCH(QString, mode);
+        QFETCH(QString, error);
+        qputenv("TEST_MODE", mode.toUtf8());
+        Bridge bridge;
+        QSignalSpy reviews(&bridge, &Bridge::review);
+        bridge.request("overview", {}, {}, false, false);
+        QVERIFY(bridge.busy());
+        bridge.request("sync", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        QVERIFY(bridge.ready() && reviews.isEmpty());
+        bridge.request("saved", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        if (mode == "cancel" || mode == "deny") {
+            QVERIFY(bridge.failed() && bridge.report().contains(error));
+            QVERIFY(!bridge.snapshot()["saved"].toBool());
+            return;
+        }
+        QVERIFY(bridge.snapshot()["saved"].toBool());
+        bridge.request("boolean", "tempest_user_admin", "on", false, false);
+        QCOMPARE(reviews.size(), 1);
+        QCOMPARE(bridge.command(), "setempest bool tempest_user_admin on --expect off --expect-saved off");
+        QVERIFY(!bridge.busy());
+        const auto cmd = bridge.command();
+        bridge.request("list", {}, {}, false, false);
+        QCOMPARE(bridge.command(), cmd);
+        bridge.approve();
+        QTRY_VERIFY(!bridge.busy());
+        QCOMPARE(bridge.failed(), !error.isEmpty());
+        if (!error.isEmpty()) {
+            QVERIFY(bridge.report().contains(error));
+            QCOMPARE(bridge.command(), cmd);
+        }
+    }
+
+    void externalEdit() {
+        qputenv("TEST_MODE", "changed");
+        Bridge bridge;
+        bridge.request("overview", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        bridge.request("boolean", "tempest_user_admin", "off", true, false);
+        QVERIFY(bridge.command().endsWith("--expect on --runtime"));
+        bridge.cancel();
+        bridge.approve();
+        QVERIFY(!bridge.busy());
+    }
+};
+
+QTEST_GUILESS_MAIN(BridgeTest)
+#include "bridge_test.moc"

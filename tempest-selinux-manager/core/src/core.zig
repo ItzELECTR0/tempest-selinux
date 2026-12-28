@@ -1,0 +1,140 @@
+const std = @import("std");
+const Z = [*:0]const u8;
+const Text = []const u8;
+fn eq(a: Text, b: Text) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+const Editor = extern struct {
+    args: [12][4096]u8 = undefined,
+    count: u32 = 0,
+    admin: bool = false,
+    review: bool = false,
+    pending: bool = false,
+
+    fn add(self: *Editor, text: Text) !void {
+        if (self.count == self.args.len or text.len == 0 or text.len >= self.args[0].len) return error.InvalidArgument;
+        const dst = &self.args[self.count];
+        @memcpy(dst[0..text.len], text);
+        dst[text.len] = 0;
+        self.count += 1;
+    }
+
+    fn build(self: *Editor, action: Text, name: Text, choice: Text, live: Text, saved: Text, option: bool, preview: bool) !void {
+        if (eq(action, "overview") or eq(action, "saved")) {
+            self.admin = eq(action, "saved");
+            try self.add("status");
+            try self.add("--json");
+            if (self.admin) try self.add("--saved");
+            return;
+        }
+        if (eq(action, "session")) {
+            try self.add("session");
+            try self.add("check");
+            if (eq(choice, "podman")) try self.add("--podman") else if (eq(choice, "user")) try self.add("--confined") else if (!eq(choice, "unconfined")) return error.InvalidProfile;
+            return;
+        }
+        if (eq(action, "list") or eq(action, "status")) {
+            self.admin = true;
+            try self.add("profile");
+            try self.add(action);
+            return;
+        }
+        self.review = !preview;
+        self.admin = true;
+        if (eq(action, "boolean")) {
+            if (!identifier(name) or !bit(choice) or !bit(live) or (!option and !bit(saved))) return error.InvalidBoolean;
+            try self.add("bool");
+            try self.add(name);
+            try self.add(choice);
+            try self.add("--expect");
+            try self.add(live);
+            if (option) {
+                try self.add("--runtime");
+            } else {
+                try self.add("--expect-saved");
+                try self.add(saved);
+            }
+        } else if (eq(action, "labels") or eq(action, "watch")) {
+            const watch = eq(action, "watch");
+            if (!eq(choice, "steam") and !eq(choice, "wine") and !eq(choice, "nvidia") and !eq(choice, "all")) return error.InvalidScope;
+            self.admin = !preview and eq(choice, "nvidia");
+            if (watch and !eq(choice, "all")) return error.InvalidScope;
+            try self.add(action);
+            if (!watch) try self.add(choice);
+            if (name.len > 0) {
+                if (name[0] != '/' or (!eq(choice, "all") and !eq(choice, "wine")) or std.mem.indexOfAny(u8, name, "\n\r") != null) return error.InvalidPath;
+                try self.add("--runner");
+                try self.add(name);
+            }
+        } else if (eq(action, "sync")) {
+            try self.add("policy");
+            try self.add("sync");
+        } else if (eq(action, "set") or eq(action, "confirm") or eq(action, "rollback")) {
+            if (!identifier(name) or eq(name, "__default__") or eq(name, "root")) return error.InvalidLogin;
+            try self.add("profile");
+            try self.add(action);
+            try self.add(name);
+            if (eq(action, "set")) {
+                if (!eq(choice, "user") and !eq(choice, "unconfined") and !eq(choice, "podman")) return error.InvalidProfile;
+                try self.add(choice);
+                if (option) try self.add("--repair");
+            }
+        } else return error.InvalidAction;
+        if (preview) try self.add("--dry-run");
+    }
+};
+
+fn identifier(text: Text) bool {
+    if (text.len == 0 or text.len > 255 or text[0] == '-') return false;
+    for (text) |c| if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-' and c != '.') return false;
+    return true;
+}
+
+fn bit(s: Text) bool {
+    return eq(s, "on") or eq(s, "off");
+}
+
+export fn tempest_plan(e: *Editor, action: Z, name: Z, choice: Z, live: Z, saved: Z, option: bool, preview: bool) bool {
+    if (e.pending) return false;
+    var plan = Editor{};
+    plan.build(std.mem.span(action), std.mem.span(name), std.mem.span(choice), std.mem.span(live), std.mem.span(saved), option, preview) catch return false;
+    e.* = plan;
+    return true;
+}
+
+export fn tempest_start(e: *Editor, approve: bool) bool {
+    if (e.pending or e.count == 0 or (e.review and !approve)) return false;
+    e.pending = true;
+    return true;
+}
+
+export fn tempest_finish(e: *Editor, success: bool) void {
+    e.pending = false;
+    if (success) e.count = 0;
+}
+
+test "review binds the draft until completion" {
+    const t = std.testing;
+    var e = Editor{};
+    try t.expect(!tempest_plan(&e, "boolean", "tempest_user_admin", "on", "off", "unknown", false, false));
+    try t.expect(tempest_plan(&e, "boolean", "tempest_user_admin", "on", "off", "off", false, false));
+    try t.expect(e.admin and !tempest_start(&e, false));
+    try t.expect(tempest_start(&e, true));
+    try t.expect(!tempest_plan(&e, "sync", "", "", "", "", false, false));
+    tempest_finish(&e, false);
+    try t.expect(e.count == 7 and !tempest_start(&e, false));
+    try t.expect(tempest_start(&e, true));
+    tempest_finish(&e, true);
+    try t.expect(!tempest_start(&e, true));
+}
+
+test "desktop operations never request root" {
+    var e = Editor{};
+    try std.testing.expect(tempest_plan(&e, "labels", "/tmp/One Wine", "wine", "", "", false, false));
+    try std.testing.expect(!e.admin and e.review and e.count == 4);
+    try std.testing.expect(tempest_plan(&e, "labels", "", "nvidia", "", "", false, true));
+    try std.testing.expect(!e.admin and !e.review);
+    try std.testing.expect(!tempest_plan(&e, "set", "--bad", "user", "", "", false, false));
+    try std.testing.expect(!tempest_plan(&e, "run", "", "", "", "", false, false));
+}

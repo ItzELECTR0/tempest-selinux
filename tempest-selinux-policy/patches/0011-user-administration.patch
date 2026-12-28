@@ -1,0 +1,188 @@
+diff --git a/policy/modules/admin/sudo.fc b/policy/modules/admin/sudo.fc
+index 7bddc02..ef9a4cb 100644
+--- a/policy/modules/admin/sudo.fc
++++ b/policy/modules/admin/sudo.fc
+@@ -1,2 +1,3 @@
++/usr/bin/doas		--	gen_context(system_u:object_r:sudo_exec_t,s0)
+ 
+ /usr/bin/sudo(edit)?	--	gen_context(system_u:object_r:sudo_exec_t,s0)
+diff --git a/policy/modules/admin/sudo.if b/policy/modules/admin/sudo.if
+index f0514b3..77898e1 100644
+--- a/policy/modules/admin/sudo.if
++++ b/policy/modules/admin/sudo.if
+@@ -32,6 +32,11 @@
+ ##	Role allowed access
+ ##	</summary>
+ ## </param>
++## <param name="admin_switch" optional="true">
++##	<summary>
++##	When enabled, the caller supplies the bin and shell transitions.
++##	</summary>
++## </param>
+ #
+ template(`sudo_role_template',`
+ 
+@@ -88,9 +93,15 @@ template(`sudo_role_template',`
+ 
+ 	dontaudit $1_sudo_t $3:socket_class_set { read write };
+ 
+-	# By default, revert to the calling domain when a shell is executed.
+-	corecmd_shell_domtrans($1_sudo_t, $2)
+-	corecmd_bin_domtrans($1_sudo_t, $2)
++	ifelse(`$5', `', `
++		corecmd_shell_domtrans($1_sudo_t, $2)
++		corecmd_bin_domtrans($1_sudo_t, $2)
++	', `
++		tunable_policy(`!$5',`
++			corecmd_shell_domtrans($1_sudo_t, $2)
++			corecmd_bin_domtrans($1_sudo_t, $2)
++		')
++	')
+ 
+ 	kernel_read_kernel_sysctls($1_sudo_t)
+ 	kernel_read_system_state($1_sudo_t)
+diff --git a/policy/modules/roles/unprivuser.te b/policy/modules/roles/unprivuser.te
+index d2b74c9..5d9029b 100644
+--- a/policy/modules/roles/unprivuser.te
++++ b/policy/modules/roles/unprivuser.te
+@@ -18,10 +18,25 @@ ifdef(`enable_mcs',`
+ 	gen_tunable(tempest_user_podman, false)
+ ')
+ 
++## <desc>
++## <p>
++## Run commands from sudo and doas with administrative access for all user_r sessions.
++## </p>
++## </desc>
++gen_tunable(tempest_user_admin, false)
++
+ #role user_r;
+ 
+ userdom_unpriv_user_template(user)
+ 
++type tempest_admin_t;
++domain_type(tempest_admin_t)
++corecmd_bin_entry_type(tempest_admin_t)
++corecmd_shell_entry_type(tempest_admin_t)
++role user_r types tempest_admin_t;
++
++selinux_get_all_booleans(user_t)
++
+ optional_policy(`
+ 	apache_role(user, user_t, user_application_exec_domain, user_r)
+ ')
+@@ -183,7 +198,29 @@ ifndef(`distro_redhat',`
+ 	')
+ 
+ 	optional_policy(`
+-		sudo_role_template(user, user_t, user_application_exec_domain, user_r)
++		sudo_role_template(user, user_t, user_application_exec_domain, user_r, tempest_user_admin)
++		auth_runtime_filetrans_pam_runtime(user_sudo_t, dir, "doas")
++
++		tunable_policy(`tempest_user_admin',`
++			corecmd_bin_domtrans(user_sudo_t, tempest_admin_t)
++			corecmd_shell_domtrans(user_sudo_t, tempest_admin_t)
++			seutil_domtrans_semanage(user_sudo_t)
++			seutil_domtrans_setfiles(user_sudo_t)
++			allow user_sudo_t tempest_admin_t:process signal_perms;
++		')
++
++		optional_policy(`
++			gen_require(`
++				type systemd_journalctl_exec_t;
++			')
++
++			tunable_policy(`tempest_user_admin',`
++				domtrans_pattern(user_sudo_t, systemd_journalctl_exec_t, tempest_admin_t)
++			')
++
++			systemd_read_userdb_runtime_sockets(user_sudo_t)
++			systemd_connect_machined(user_sudo_t)
++		')
+ 	')
+ 
+ 	optional_policy(`
+@@ -222,3 +259,71 @@ ifndef(`distro_redhat',`
+ 		wm_role_template(user, user_t, user_application_exec_domain, user_r)
+ 	')
+ ')
++
++allow tempest_admin_t self:capability { dac_override dac_read_search };
++allow tempest_admin_t self:unix_stream_socket create_stream_socket_perms;
++allow tempest_admin_t self:unix_dgram_socket create_socket_perms;
++allow tempest_admin_t self:fifo_file rw_fifo_file_perms;
++allow tempest_admin_t user_t:fifo_file rw_inherited_fifo_file_perms;
++
++corecmd_exec_bin(tempest_admin_t)
++corecmd_exec_shell(tempest_admin_t)
++
++dev_getattr_xserver_misc_dev(tempest_admin_t)
++dev_read_urand(tempest_admin_t)
++domain_getattr_all_entry_files(tempest_admin_t)
++domain_use_interactive_fds(tempest_admin_t)
++
++files_read_etc_files(tempest_admin_t)
++files_read_usr_files(tempest_admin_t)
++files_search_var_lib(tempest_admin_t)
++
++init_admin(tempest_admin_t)
++init_read_generic_units_files(tempest_admin_t)
++init_read_generic_units_symlinks(tempest_admin_t)
++init_dbus_chat(tempest_admin_t)
++init_stream_connect(tempest_admin_t)
++
++kernel_read_system_state(tempest_admin_t)
++libs_use_ld_so(tempest_admin_t)
++libs_use_shared_libs(tempest_admin_t)
++logging_search_logs(tempest_admin_t)
++miscfiles_read_localization(tempest_admin_t)
++auth_use_nsswitch(tempest_admin_t)
++
++selinux_read_fs(tempest_admin_t)
++selinux_get_all_booleans(tempest_admin_t)
++selinux_validate_context(tempest_admin_t)
++selinux_set_enforce_mode(tempest_admin_t)
++selinux_compute_access_vector(tempest_admin_t)
++selinux_compute_user_contexts(tempest_admin_t)
++
++seutil_libselinux_linked(tempest_admin_t)
++seutil_read_default_contexts(tempest_admin_t)
++seutil_read_file_contexts(tempest_admin_t)
++seutil_run_semanage(tempest_admin_t, user_r)
++seutil_run_setfiles(tempest_admin_t, user_r)
++
++userdom_use_user_terminals(tempest_admin_t)
++userdom_search_user_home_dirs(tempest_admin_t)
++userdom_getattr_user_home_dirs(tempest_admin_t)
++
++optional_policy(`
++	gen_require(`
++		type systemd_journalctl_exec_t;
++		attribute systemd_user_session_type;
++	')
++
++	ps_process_pattern(tempest_admin_t, systemd_user_session_type)
++	domain_entry_file(tempest_admin_t, systemd_journalctl_exec_t)
++	can_exec(tempest_admin_t, systemd_journalctl_exec_t)
++	systemd_dbus_chat_logind(tempest_admin_t)
++	systemd_read_journal_files(tempest_admin_t)
++	systemd_read_logind_sessions_files(tempest_admin_t)
++	systemd_read_userdb_runtime_sockets(tempest_admin_t)
++	systemd_connect_machined(tempest_admin_t)
++')
++
++optional_policy(`
++	dbus_system_bus_client(tempest_admin_t)
++')
+diff --git a/policy/modules/system/authlogin.fc b/policy/modules/system/authlogin.fc
+index 584b78f..d0745d9 100644
+--- a/policy/modules/system/authlogin.fc
++++ b/policy/modules/system/authlogin.fc
+@@ -58,6 +58,7 @@ ifdef(`distro_suse', `
+ /run/pam_mount(/.*)?	gen_context(system_u:object_r:pam_runtime_t,s0)
+ /run/pam_ssh(/.*)?		gen_context(system_u:object_r:var_auth_t,s0)
+ /run/sepermit(/.*)? 	gen_context(system_u:object_r:pam_runtime_t,s0)
++/run/doas(/.*)?		gen_context(system_u:object_r:pam_runtime_t,s0)
+ /run/sudo(/.*)?		gen_context(system_u:object_r:pam_runtime_t,s0)
+ /run/sudo/ts/%{USERNAME}	gen_context(system_u:object_r:pam_runtime_t,s0)
+ /var/(db|adm)/sudo(/.*)?	gen_context(system_u:object_r:pam_runtime_t,s0)

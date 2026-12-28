@@ -1,0 +1,22 @@
+diff --git a/policy/modules/system/systemd.te b/policy/modules/system/systemd.te
+index 597d9e3ba..a237f2ceb 100644
+--- a/policy/modules/system/systemd.te
++++ b/policy/modules/system/systemd.te
+@@ -586,7 +586,8 @@ seutil_search_default_contexts(systemd_coredump_t)
+ 
+ allow systemd_generator_t self:fifo_file rw_fifo_file_perms;
+ allow systemd_generator_t self:capability { dac_override sys_admin sys_resource };
+-allow systemd_generator_t self:process { getcap getsched setfscreate signal };
++# systemd-makefs resets descriptor limits before exec of mkswap for zram.
++allow systemd_generator_t self:process { getcap getsched setfscreate setrlimit signal };
+ # for systemd-ssh-generator
+ allow systemd_generator_t self:vsock_socket create;
+ 
+@@ -598,6 +599,7 @@ allow systemd_generator_t systemd_user_runtime_unit_t:lnk_file create;
+ 
+ kernel_dontaudit_getattr_proc(systemd_generator_t)
+ kernel_read_crypto_sysctls(systemd_generator_t)
++kernel_read_fs_sysctls(systemd_generator_t)
+ kernel_read_kernel_sysctls(systemd_generator_t)
+ kernel_read_network_state(systemd_generator_t)
+ kernel_read_system_state(systemd_generator_t)

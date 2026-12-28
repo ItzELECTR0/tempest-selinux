@@ -1,0 +1,227 @@
+diff --git a/policy/modules/roles/unprivuser.te b/policy/modules/roles/unprivuser.te
+index 1a55b8f7a..d2b74c946 100644
+--- a/policy/modules/roles/unprivuser.te
++++ b/policy/modules/roles/unprivuser.te
+@@ -8,6 +8,16 @@ policy_module(unprivuser)
+ # Declarations
+ #
+ 
++ifdef(`enable_mcs',`
++	## <desc>
++	##	<p>
++	##	Allow user shells and their systemd user managers to launch rootless Podman.
++	##	This affects every login in these domains. Map category clearance separately.
++	##	</p>
++	## </desc>
++	gen_tunable(tempest_user_podman, false)
++')
++
+ #role user_r;
+ 
+ userdom_unpriv_user_template(user)
+@@ -16,6 +26,12 @@ optional_policy(`
+ 	apache_role(user, user_t, user_application_exec_domain, user_r)
+ ')
+ 
++ifdef(`enable_mcs',`
++	optional_policy(`
++		podman_confined_user_role(user, user_t, user_r, tempest_user_podman)
++	')
++')
++
+ optional_policy(`
+ 	git_client_role_template(user, user_t, user_application_exec_domain, user_r)
+ 	git_role(user, user_t, user_application_exec_domain, user_r)
+diff --git a/policy/modules/services/container.if b/policy/modules/services/container.if
+index 34f031b9e..165d4298e 100644
+--- a/policy/modules/services/container.if
++++ b/policy/modules/services/container.if
+@@ -100,6 +100,25 @@ interface(`container_user_engine',`
+ 	typeattribute $1 container_engine_user_domain;
+ ')
+ 
++########################################
++## <summary>
++##	Allow a role to use ordinary containers, including init containers.
++##	Engine transitions and privileged container types are separate.
++## </summary>
++## <param name="role">
++##	<summary>
++##	Role allowed access.
++##	</summary>
++## </param>
++#
++interface(`container_basic_role',`
++	gen_require(`
++		type container_t, container_init_t;
++	')
++
++	role $1 types { container_t container_init_t };
++')
++
+ ########################################
+ ## <summary>
+ ##	Base role access for containers. This
+@@ -1481,6 +1500,25 @@ interface(`container_exec_plugins',`
+ 	can_exec($1, container_plugin_t)
+ ')
+ 
++########################################
++## <summary>
++##	Traverse container configuration directories to reach Quadlet units.
++##	The unit directories and files have separate systemd labels.
++## </summary>
++## <param name="domain">
++##	<summary>
++##	Domain allowed access.
++##	</summary>
++## </param>
++#
++interface(`container_search_quadlet_parents',`
++	gen_require(`
++		type container_config_t, container_conf_home_t;
++	')
++
++	allow $1 { container_config_t container_conf_home_t }:dir { getattr search };
++')
++
+ ########################################
+ ## <summary>
+ ##	Allow the specified domain to
+diff --git a/policy/modules/services/dbus.if b/policy/modules/services/dbus.if
+index 4db8fc195..7d1af28ca 100644
+--- a/policy/modules/services/dbus.if
++++ b/policy/modules/services/dbus.if
+@@ -323,6 +323,34 @@ template(`dbus_spec_session_bus_client',`
+ 	allow $2 $1_dbusd_t:fd use;
+ ')
+ 
++#######################################
++## <summary>
++##	Connect to a specific session bus and exchange messages.
++##	This can be called in a conditional without assigning client attributes.
++## </summary>
++## <param name="role_prefix">
++##	<summary>
++##	The prefix of the user role.
++##	</summary>
++## </param>
++## <param name="domain">
++##	<summary>
++##	Domain allowed access.
++##	</summary>
++## </param>
++#
++template(`dbus_chat_spec_session_bus',`
++	gen_require(`
++		type $1_dbusd_t;
++		class dbus send_msg;
++	')
++
++	allow $2 $1_dbusd_t:dbus send_msg;
++	allow $1_dbusd_t $2:dbus send_msg;
++	allow $2 $1_dbusd_t:unix_stream_socket connectto;
++	allow $2 $1_dbusd_t:fd use;
++')
++
+ #######################################
+ ## <summary>
+ ##	Send messages to all DBUS
+diff --git a/policy/modules/services/podman.if b/policy/modules/services/podman.if
+index 2a40c1e4a..88d573ede 100644
+--- a/policy/modules/services/podman.if
++++ b/policy/modules/services/podman.if
+@@ -332,6 +332,78 @@ interface(`podman_use_conmon_fds',`
+ 	allow $1 conmon_domain:fd use;
+ ')
+ 
++########################################
++## <summary>
++##	Permit conditional rootless Podman transitions from a shell and user manager.
++##	Role membership for the engine, monitor and ordinary containers is static.
++##	This omits direct conmon execution and privileged container roles.
++## </summary>
++## <param name="role_prefix">
++##	<summary>
++##	User role prefix.
++##	</summary>
++## </param>
++## <param name="user_domain">
++##	<summary>
++##	Shell domain.
++##	</summary>
++## </param>
++## <param name="role">
++##	<summary>
++##	Role allowed access.
++##	</summary>
++## </param>
++## <param name="tunable">
++##	<summary>
++##	Boolean controlling the transitions and session access.
++##	</summary>
++## </param>
++## <rolecap/>
++#
++template(`podman_confined_user_role',`
++	gen_require(`
++		type podman_user_t, podman_user_conmon_t;
++	')
++
++	# Role membership is static. Gate the actual entry points separately.
++	role $3 types { podman_user_t podman_user_conmon_t };
++	container_basic_role($3)
++
++	tunable_policy(`$4',`
++		# conmon inherits a diagnostic pipe from the shell.
++		allow podman_user_conmon_t $2:fifo_file write;
++
++		dev_read_urand(podman_user_t)
++		podman_domtrans_user($2)
++	')
++
++	optional_policy(`
++		tunable_policy(`$4',`
++			dbus_chat_spec_session_bus($1, podman_user_t)
++		')
++	')
++
++	ifdef(`init_systemd',`
++		optional_policy(`
++			gen_require(`
++				type $1_systemd_t;
++			')
++
++			tunable_policy(`$4',`
++				container_search_quadlet_parents($1_systemd_t)
++				podman_domtrans_user($1_systemd_t)
++
++				systemd_user_app_status($1, podman_user_t)
++				systemd_user_app_status($1, podman_user_conmon_t)
++				systemd_user_manager_dbus_chat($1, podman_user_t)
++				systemd_user_manager_system_start($1, podman_user_t)
++				systemd_user_manager_system_stop($1, podman_user_t)
++				systemd_user_manager_system_status($1, podman_user_t)
++			')
++		')
++	')
++')
++
+ ########################################
+ ## <summary>
+ ##	Role access for rootless podman.
+diff --git a/policy/users b/policy/users
+index 25402afd8..54dc831e2 100644
+--- a/policy/users
++++ b/policy/users
+@@ -25,6 +25,10 @@ gen_user(system_u,, system_r, s0, s0 - mls_systemhigh, mcs_allcats)
+ # permit any access to such users, then remove this entry.
+ #
+ gen_user(user_u, user, user_r, s0, s0)
++ifdef(`enable_mcs',`
++	# Only explicitly mapped logins need clearance for rootless container labels.
++	gen_user(tempest_podman_u, user, user_r, s0, s0, mcs_allcats)
++')
+ gen_user(staff_u, staff, staff_r sysadm_r ifdef(`enable_mls',`secadm_r auditadm_r'), s0, s0 - mls_systemhigh, mcs_allcats)
+ gen_user(sysadm_u, sysadm, sysadm_r, s0, s0 - mls_systemhigh, mcs_allcats)
+ 

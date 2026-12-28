@@ -1,0 +1,10 @@
+[Unit]
+Description=Restore an unconfirmed TEMPEST login mapping
+
+[Timer]
+OnActiveSec=15min
+OnUnitInactiveSec=1min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

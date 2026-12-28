@@ -1,0 +1,10 @@
+--- a/policy/modules/system/selinuxutil.fc
++++ b/policy/modules/system/selinuxutil.fc
+@@ -38,6 +38,7 @@
+ /usr/bin/semanage				--	gen_context(system_u:object_r:semanage_exec_t,s0)
+ /usr/bin/semodule				--	gen_context(system_u:object_r:semanage_exec_t,s0)
+ 
++/usr/lib/tempest/read-booleans			--	gen_context(system_u:object_r:semanage_exec_t,s0)
+ /usr/lib/systemd/system/restorecond.*\.service	--	gen_context(system_u:object_r:restorecond_unit_t,s0)
+ 
+ 

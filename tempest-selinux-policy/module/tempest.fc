@@ -1,0 +1,22 @@
+# Limit relocation support to Steam runtime images in the per-user installation.
+HOME_DIR/\.local/share/Steam/steamrt(32|64)/steamclient\.so	--	gen_context(system_u:object_r:tempest_steam_runtime_t,s0)
+HOME_DIR/\.local/share/Steam/compatibilitytools\.d/[^/]+/files/lib(64)?/wine/(i386|x86_64)-windows/[^/]+\.(dll|exe|sys|drv|acm|ax|cpl|ocx)	--	gen_context(system_u:object_r:tempest_steam_runtime_t,s0)
+HOME_DIR/\.local/share/Steam/compatibilitytools\.d/[^/]+/files/lib(64)?/wine/nvidia-libs/nvml/wine/x86_64-windows/nvml\.dll	--	gen_context(system_u:object_r:tempest_steam_runtime_t,s0)
+HOME_DIR/\.local/share/Steam/steamapps/common/Proton[^/]*/files/lib(64)?/wine/(i386|x86_64)-windows/[^/]+\.(dll|exe|sys|drv|acm|ax|cpl|ocx)	--	gen_context(system_u:object_r:tempest_steam_runtime_t,s0)
+HOME_DIR/\.local/share/Steam/steamapps/common/Proton[^/]*/files/lib(64)?/wine/nvidia-libs/nvml/wine/x86_64-windows/nvml\.dll	--	gen_context(system_u:object_r:tempest_steam_runtime_t,s0)
+
+HOME_DIR/\.local/share/Steam/steamapps/compatdata/[0-9]+/pfx/drive_c/windows/(system32|syswow64)	-d	gen_context(system_u:object_r:tempest_proton_system_t,s0)
+HOME_DIR/\.local/share/Steam/steamapps/compatdata/[0-9]+/pfx/drive_c/windows/(system32|syswow64)/(d3d9|d3d10core|d3d11|d3d12|d3d12core|dxgi|nvapi|nvapi64)\.dll	--	gen_context(system_u:object_r:tempest_proton_graphics_t,s0)
+HOME_DIR/\.local/share/Steam/steamapps/compatdata/[0-9]+/pfx/drive_c/windows/(system32|syswow64)/drivers/sharedgpures\.sys	--	gen_context(system_u:object_r:tempest_proton_graphics_t,s0)
+HOME_DIR/Gaming/SteamLibrary/steamapps/compatdata/[0-9]+/pfx/drive_c/windows/(system32|syswow64)	-d	gen_context(system_u:object_r:tempest_proton_system_t,s0)
+HOME_DIR/Gaming/SteamLibrary/steamapps/compatdata/[0-9]+/pfx/drive_c/windows/(system32|syswow64)/(d3d9|d3d10core|d3d11|d3d12|d3d12core|dxgi|nvapi|nvapi64)\.dll	--	gen_context(system_u:object_r:tempest_proton_graphics_t,s0)
+HOME_DIR/Gaming/SteamLibrary/steamapps/compatdata/[0-9]+/pfx/drive_c/windows/(system32|syswow64)/drivers/sharedgpures\.sys	--	gen_context(system_u:object_r:tempest_proton_graphics_t,s0)
+
+HOME_DIR/\.config/heroic/tools/(proton|wine)/[^/]+(/files|/dist)?/(bin|lib(64)?/wine/(i386|x86_64)-unix)/(wine|wine64|wine-preloader|wine64-preloader|wineserver|wineserver64)	--	gen_context(system_u:object_r:tempest_wine_loader_t,s0)
+HOME_DIR/\.local/share/(Steam|umu)/compatibilitytools\.d/[^/]+(/files|/dist)?/(bin|lib(64)?/wine/(i386|x86_64)-unix)/(wine|wine64|wine-preloader|wine64-preloader|wineserver|wineserver64)	--	gen_context(system_u:object_r:tempest_wine_loader_t,s0)
+HOME_DIR/\.local/share/Steam/steamapps/common/Proton[^/]*(/files|/dist)?/(bin|lib(64)?/wine/(i386|x86_64)-unix)/(wine|wine64|wine-preloader|wine64-preloader|wineserver|wineserver64)	--	gen_context(system_u:object_r:tempest_wine_loader_t,s0)
+HOME_DIR/\.local/share/bottles/runners/[^/]+(/files|/dist)?/(bin|lib(64)?/wine/(i386|x86_64)-unix)/(wine|wine64|wine-preloader|wine64-preloader|wineserver|wineserver64)	--	gen_context(system_u:object_r:tempest_wine_loader_t,s0)
+HOME_DIR/\.local/share/lutris/runners/(proton|wine)/[^/]+(/files|/dist)?/(bin|lib(64)?/wine/(i386|x86_64)-unix)/(wine|wine64|wine-preloader|wine64-preloader|wineserver|wineserver64)	--	gen_context(system_u:object_r:tempest_wine_loader_t,s0)
+HOME_DIR/Gaming/SteamLibrary/steamapps/common/Proton[^/]*(/files|/dist)?/(bin|lib(64)?/wine/(i386|x86_64)-unix)/(wine|wine64|wine-preloader|wine64-preloader|wineserver|wineserver64)	--	gen_context(system_u:object_r:tempest_wine_loader_t,s0)
+
+/var/lib/tempest(/.*)?	gen_context(system_u:object_r:tempest_profile_state_t,s0)

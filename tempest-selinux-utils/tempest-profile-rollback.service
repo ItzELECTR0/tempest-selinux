@@ -1,0 +1,9 @@
+[Unit]
+Description=Roll back a pending TEMPEST login change
+After=local-fs.target
+RequiresMountsFor=/var/lib/tempest /var/lib/selinux /etc/selinux
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/setempest profile recover --apply
+TimeoutStartSec=5min

@@ -1,0 +1,8 @@
+/ROADMAP.md
+/dist/
+**/.zig-cache/
+**/zig-out/
+/tempest-selinux-*/pkg/
+/tempest-selinux-*/src/
+*.pkg.tar.*
+/tempest-selinux-manager/build/

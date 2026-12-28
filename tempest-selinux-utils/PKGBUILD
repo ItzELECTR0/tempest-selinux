@@ -1,0 +1,39 @@
+# Maintainer: ELECTRO
+pkgname=tempest-selinux-utils
+pkgver=0.0.1
+pkgrel=1
+pkgdesc='TEMPEST SELinux boolean, login and runtime labeling utilities'
+arch=(x86_64)
+license=('GPL-2.0-only')
+depends=(libselinux libsemanage json-c policycoreutils selinux-python systemd procps-ng glibc)
+optdepends=("sudo: terminal elevation" "opendoas: preferred terminal elevation" 'tempest-selinux-policy: runtime labels and TEMPEST login profiles')
+makedepends=('zig>=0.16')
+checkdepends=(desktop-file-utils)
+source=(build.zig tempest-watch.desktop tempest-profile-rollback.{timer,service} sources.sha256)
+sha256sums=('0b59eeb41adb0d9d25b69f7d0a5f5520183c49454bf90c968dad0e73233416a7'
+            'ecaff930dd070d102e1bf9b9c5604ebb1b6b6afd525a63bbf84da96714f6f0d8'
+            '26e638b17c7e15e1f9b59b53370a20e6cb2f8b6af0c5c7baeaaa5e09ba393c1f'
+            '78dab77574387752f0326b116d336bc52655d02576db8f1eb105811f822ff175'
+            '227ff0c7b2103b1adae94ba84a6dfb51af3a6a59f5e0b499b39e9b396f39535d')
+prepare() {
+    (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")
+    mkdir -p cli
+    cp "$startdir"/cli/{main.zig,labels.zig,booleans.zig,settings.c,read-booleans.c,linux.c,profile.zig,profile.c} cli/
+}
+
+build() {
+    zig build -Doptimize=ReleaseSafe --prefix "$srcdir/out"
+}
+
+check() {
+    zig build test
+    desktop-file-validate tempest-watch.desktop
+    "$srcdir/out/bin/setempest" --help
+}
+
+package() {
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system/" tempest-profile-rollback.{service,timer}
+    install -Dm755 "$srcdir/out/bin/setempest" "$pkgdir/usr/bin/setempest"
+    install -Dm755 "$srcdir/out/bin/read-booleans" "$pkgdir/usr/lib/tempest/read-booleans"
+    install -Dm644 tempest-watch.desktop "$pkgdir/etc/xdg/autostart/tempest-watch.desktop"
+}

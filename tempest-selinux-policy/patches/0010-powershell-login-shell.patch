@@ -1,0 +1,75 @@
+diff --git a/policy/modules/kernel/corecommands.fc b/policy/modules/kernel/corecommands.fc
+index 31f0cd7b4..858fcdfbb 100644
+--- a/policy/modules/kernel/corecommands.fc
++++ b/policy/modules/kernel/corecommands.fc
+@@ -197,6 +197,7 @@ ifdef(`distro_gentoo',`
+ /usr/lib/dovecot/.+			gen_context(system_u:object_r:bin_t,s0)
+ /usr/lib/dracut(/.*)?			gen_context(system_u:object_r:bin_t,s0)
+ /usr/lib/fence(/.*)?			gen_context(system_u:object_r:bin_t,s0)
++/usr/lib/powershell/pwsh	--	gen_context(system_u:object_r:shell_exec_t,s0)
+ /usr/lib/pgsql/test/regress/.*\.sh --	gen_context(system_u:object_r:bin_t,s0)
+ /usr/lib/qt.*/bin(/.*)?			gen_context(system_u:object_r:bin_t,s0)
+ /usr/lib/wicd/monitor\.py 	-- 	gen_context(system_u:object_r:bin_t,s0)
+diff --git a/policy/modules/services/ssh.te b/policy/modules/services/ssh.te
+index ae9215119..3d6b1e3f6 100644
+--- a/policy/modules/services/ssh.te
++++ b/policy/modules/services/ssh.te
+@@ -19,6 +19,13 @@ gen_tunable(allow_ssh_keysign, false)
+ ## </desc>
+ gen_tunable(ssh_sysadm_login, false)
+ 
++## <desc>
++## <p>
++## Allow SSH to start a mapped unconfined login without enabling sysadm logins.
++## </p>
++## </desc>
++gen_tunable(tempest_ssh_unconfined, false)
++
+ ## <desc>
+ ## <p>
+ ## Allow ssh to use gpg-agent
+@@ -316,6 +323,12 @@ tunable_policy(`allow_polyinstantiation',`
+ 	seutil_exec_setfiles(sshd_t)
+ ')
+ 
++optional_policy(`
++	tunable_policy(`tempest_ssh_unconfined',`
++		unconfined_shell_spec_domtrans(sshd_t)
++	')
++')
++
+ optional_policy(`
+ 	# for /var/lib/unattended-upgrades
+ 	apt_read_db(sshd_t)
+diff --git a/policy/modules/system/unconfined.if b/policy/modules/system/unconfined.if
+index beae5a134..6d8dbbd2c 100644
+--- a/policy/modules/system/unconfined.if
++++ b/policy/modules/system/unconfined.if
+@@ -231,6 +231,27 @@ interface(`unconfined_shell_domtrans',`
+ 	allow unconfined_t $1:process sigchld;
+ ')
+ 
++########################################
++## <summary>
++##	Allow an explicit login shell transition to the unconfined domain.
++## </summary>
++## <param name="domain">
++##	<summary>
++##	Domain setting the login execution context.
++##	</summary>
++## </param>
++#
++interface(`unconfined_shell_spec_domtrans',`
++	gen_require(`
++		type unconfined_t;
++	')
++
++	corecmd_shell_spec_domtrans($1, unconfined_t)
++	allow unconfined_t $1:fd use;
++	allow unconfined_t $1:fifo_file rw_inherited_fifo_file_perms;
++	allow unconfined_t $1:process sigchld;
++')
++
+ ########################################
+ ## <summary>
+ ##	Allow unconfined to execute the specified program in

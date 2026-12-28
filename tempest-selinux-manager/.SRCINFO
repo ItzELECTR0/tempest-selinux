@@ -1,0 +1,33 @@
+pkgbase = tempest-selinux-manager
+	pkgdesc = Qt Quick frontend for the TEMPEST SELinux utilities
+	pkgver = 0.0.1
+	pkgrel = 1
+	arch = x86_64
+	license = GPL-2.0-only
+	checkdepends = desktop-file-utils
+	makedepends = zig>=0.17
+	makedepends = cmake
+	makedepends = ninja
+	depends = qt6-base
+	depends = qt6-declarative>=6.10
+	depends = qt6-svg
+	depends = polkit
+	depends = libselinux
+	depends = glibc
+	depends = gcc-libs
+	source = CMakeLists.txt
+	source = build.zig
+	source = sources.sha256
+	sha256sums = 20d43b70b556b1c251c8232ef45bad12f787498d122b7b03250192a9d1637f62
+	sha256sums = 8e3df438d7c63fa99aaf359c6ed56f57901d2b55edb613d5837cfd82c40a591b
+	sha256sums = 28a040d5d62b45d184b1872981b27f9328832276af249ea63db7de2b059aad93
+
+pkgname = tempest-selinux-manager
+	depends = qt6-base
+	depends = qt6-declarative>=6.10
+	depends = qt6-svg
+	depends = polkit
+	depends = libselinux
+	depends = glibc
+	depends = gcc-libs
+	depends = tempest-selinux-utils>=0.0.1

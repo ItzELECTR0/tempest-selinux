@@ -1,0 +1,60 @@
+diff --git a/policy/modules/services/container.te b/policy/modules/services/container.te
+index 1d2653806..838447cf3 100644
+--- a/policy/modules/services/container.te
++++ b/policy/modules/services/container.te
+@@ -8,6 +8,14 @@ policy_module(container)
+ ## </desc>
+ gen_tunable(tempest_container_stdio, true)
+ 
++## <desc>
++##	<p>
++##	Allow containers to inspect unconfined pipe metadata when standard I/O
++##	is enabled. MCS does not restrict getattr by category.
++##	</p>
++## </desc>
++gen_tunable(tempest_container_stdio_getattr, false)
++
+ ## <desc>
+ ##	<p>
+ ##	Allow containers to execute read-only container files that
+@@ -662,6 +670,10 @@ optional_policy(`
+ 	tunable_policy(`tempest_container_stdio',`
+ 		unconfined_rw_inherited_pipes(container_t)
+ 	')
++
++	tunable_policy(`tempest_container_stdio && tempest_container_stdio_getattr',`
++		unconfined_getattr_pipes(container_t)
++	')
+ ')
+ 
+ ########################################
+diff --git a/policy/modules/system/unconfined.if b/policy/modules/system/unconfined.if
+index 6db704c24..beae5a134 100644
+--- a/policy/modules/system/unconfined.if
++++ b/policy/modules/system/unconfined.if
+@@ -378,6 +378,25 @@ interface(`unconfined_signal',`
+ 	allow $1 unconfined_t:process signal;
+ ')
+ 
++########################################
++## <summary>
++##	Get attributes of pipes labeled unconfined_t.
++##	This includes reachable named FIFOs and grants no data access.
++## </summary>
++## <param name="domain">
++##	<summary>
++##	Domain allowed access.
++##	</summary>
++## </param>
++#
++interface(`unconfined_getattr_pipes',`
++	gen_require(`
++		type unconfined_t;
++	')
++
++	allow $1 unconfined_t:fifo_file getattr;
++')
++
+ ########################################
+ ## <summary>
+ ##	Read unconfined domain unnamed pipes.

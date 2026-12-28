@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TEMPEST
+GenericName=SELinux Manager
+Comment=Review SELinux settings, login profiles and file labels
+Exec=setempest-manager
+Icon=net.electris.TEMPEST
+Categories=Settings;Security;
+Keywords=policy;security;booleans;SELinux;
+Terminal=false

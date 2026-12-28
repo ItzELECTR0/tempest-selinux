@@ -1,0 +1,79 @@
+#!/usr/bin/bash
+# Pacman and the CLI must load the same set of modules in the same order.
+set -eu
+[[ $# == 1 ]] || exit 2
+case $1 in
+    --package|--apply|--preview) ;;
+    *) exit 2 ;;
+esac
+modules=(/usr/share/selinux/tempest/*.pp)
+if [[ ! -s /usr/share/selinux/tempest/tempest.pp ]]; then
+    echo 'Missing tempest.pp. Reinstall tempest-selinux-policy.' >&2
+    exit 1
+fi
+
+live_tempest() {
+    /usr/bin/selinuxenabled &&
+        /usr/bin/grep -Eq '^[[:space:]]*SELINUXTYPE[[:space:]]*=[[:space:]]*tempest[[:space:]]*$' /etc/selinux/config &&
+        [[ -e /sys/fs/selinux/booleans/tempest_unconfined_execmem || -e /sys/fs/selinux/booleans/tempest_mkinitcpio ]]
+}
+
+live=no
+if live_tempest; then
+    live=yes
+    # Recovery from an offline chroot can leave the generated store unlabeled.
+    paths=(/etc/selinux/tempest)
+    if [[ -d /var/lib/selinux/tempest ]]; then
+        paths+=(/var/lib/selinux/tempest)
+    fi
+    if [[ $1 == --preview ]]; then
+        echo "Preview only. Check labels, install ${#modules[@]} packaged modules at priority 100 and reload TEMPEST."
+        echo 'A reload can reset temporary booleans. Higher-priority overrides remain in place.'
+        exec /usr/bin/restorecon -nRIvx "${paths[@]}"
+    fi
+    /usr/bin/restorecon -RIx "${paths[@]}" || {
+        echo 'TEMPEST label repair failed before module installation. Inspect the store and audit log.' >&2
+        exit 1
+    }
+elif [[ $1 != --package ]]; then
+    echo 'Policy sync requires TEMPEST to be both configured and running.' >&2
+    exit 1
+fi
+
+/usr/bin/semodule -s tempest -n -X 100 -i "${modules[@]}" || {
+    echo 'TEMPEST module transaction failed. Running policy unchanged. Inspect the store and preview recovery with setempest policy sync --dry-run.' >&2
+    exit 1
+}
+if [[ $1 == --package && ! -e /etc/selinux/config && ! -L /etc/selinux/config ]]; then
+    /usr/bin/install -m644 /etc/selinux/config.tempest /etc/selinux/config
+fi
+if [[ $live == no ]]; then
+    echo 'Built the TEMPEST store offline. Check the active policy and configuration before switching.'
+    exit 0
+fi
+if ! live_tempest; then
+    echo 'The selected policy changed during installation. Skipped live reload.' >&2
+    exit 1
+fi
+/usr/bin/semodule -s tempest -R || {
+    echo 'TEMPEST store updated but live reload failed. Check semodule -s tempest -R before reboot.' >&2
+    exit 1
+}
+if [[ ! -e /sys/fs/selinux/booleans/tempest_user_wayland ||
+      ! -e /sys/fs/selinux/booleans/tempest_user_admin ]]; then
+    echo 'Reload returned successfully but the new TEMPEST module is missing. Inspect semodule -s tempest -lfull for disabled modules and higher priorities.' >&2
+    exit 1
+fi
+# Existing executable and state labels must follow the newly loaded defaults.
+for path in /usr/bin/doas /usr/bin/sudo /usr/lib/tempest/read-booleans /run/doas /var/lib/tempest; do
+    if [[ -e $path && ! -L $path ]]; then
+        /usr/bin/restorecon -Ix "$path" || {
+            echo "TEMPEST reloaded but failed to relabel $path." >&2
+            exit 1
+        }
+    fi
+done
+if [[ -f /var/lib/tempest/pending && ! -L /var/lib/tempest ]]; then
+    /usr/bin/restorecon -Ix /var/lib/tempest/pending
+fi
+echo 'Reloaded TEMPEST. Verify nonpersistent boolean settings.'
