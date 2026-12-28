@@ -137,6 +137,40 @@ static void desktop_and_admin(const char *user)
     transition(sudoer, bin, user);
 }
 
+static void container_gpu(const char *container)
+{
+    const char *gpu = "system_u:object_r:xserver_misc_device_t:s0";
+    const char *drm = "system_u:object_r:dri_device_t:s0";
+    const char *other = "system_u:object_r:xserver_misc_device_t:s0:c3,c4";
+    const char *permissions[] = {"getattr", "open", "read", "write", "ioctl", "map"};
+
+    expect(0, container, gpu, "chr_file", "open");
+    toggle("container_use_dri", 1);
+    expect(1, container, drm, "chr_file", "open");
+    expect(0, container, gpu, "chr_file", "open");
+    toggle("container_use_dri", 0);
+
+    toggle("tempest_container_gpu", 1);
+    for (size_t i = 0; i < sizeof permissions / sizeof *permissions; i++) {
+        expect(1, container, gpu, "chr_file", permissions[i]);
+        expect(0, container, drm, "chr_file", permissions[i]);
+        expect(0, container, "system_u:object_r:device_t:s0", "chr_file", permissions[i]);
+    }
+    expect(0, container, gpu, "chr_file", "create");
+    expect(0, container, gpu, "chr_file", "setattr");
+    expect(0, container, other, "chr_file", "open");
+    expect(0, container, other, "chr_file", "ioctl");
+    expect(0, container, other, "chr_file", "map");
+    expect(0, container, "system_u:object_r:container_file_t:s0:c3,c4", "file", "read");
+    // Optional driver probes must not expose host shared memory or VM settings.
+    expect(0, container, "unconfined_u:object_r:user_tmpfs_t:s0", "file", "read");
+    expect(0, container, "system_u:object_r:sysctl_vm_t:s0", "file", "read");
+    expect(0, "system_u:system_r:container_init_t:s0:c1,c2", gpu, "chr_file", "open");
+    toggle("tempest_container_gpu", 0);
+    for (size_t i = 0; i < sizeof permissions / sizeof *permissions; i++)
+        expect(0, container, gpu, "chr_file", permissions[i]);
+}
+
 static void confined_podman(void)
 {
     const char *shell = "tempest_podman_u:user_r:user_t:s0-s0:c0.c1023";
@@ -151,6 +185,7 @@ static void confined_podman(void)
     expect(0, shell, engine, "process", "transition");
     expect(0, manager, engine, "process", "transition");
     toggle("tempest_user_podman", 1);
+    container_gpu(container);
     transition(shell, podman, engine);
     transition(manager, podman, engine);
     transition(engine, "system_u:object_r:conmon_exec_t:s0", monitor);
@@ -329,6 +364,7 @@ int main(int argc, char **argv)
     const char *monitor = "unconfined_u:unconfined_r:unconfined_t:s0";
     const char *container = "unconfined_u:unconfined_r:container_t:s0:c1,c2";
     const char *conmon = "system_u:object_r:conmon_exec_t:s0";
+    container_gpu(container);
     sepol_security_id_t result;
     check(sepol_transition_sid(sid(desktop), sid(conmon),
                                class_id("process"), &result), "conmon transition");

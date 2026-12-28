@@ -26,13 +26,14 @@ _patches=(
     patches/0011-user-administration.patch
     patches/0012-boolean-reader.patch
     patches/0013-polkit-password-helper.patch
+    patches/0014-container-gpu.patch
 )
 source=(config policy-sync 10-tempest.conf tempest-nvidia.conf sources.sha256)
 sha256sums=('7c805c9a7fd2e0ec7a29a45adeee771ded9451a78a1a0ba49bf4dbbc461ff0e1'
             '9ea69e62ca1b26d76d0eb2af77861b82418fcda06e46b3d32f6f9461628e69be'
             'e632af08560dc25d6e6cdf9992d270fe193256eba9f24deaf9e6c2721af05777'
             '63538f1bf6e2e310ac74b6a2e29f3bb9d65fa86bc86f3c439f95d31dd63239e6'
-            '065a5fdc6d29c3f33d148eff0e25b2d4455e1d8a704c2aaa82a994c6046b05c5')
+            'f5d76f59f166171ff8aa12c54d455a63c973878ef56b7e9cd4b8dd418842ab15')
 
 _make_policy() {
     make NAME=tempest TYPE=mcs DISTRO=arch SYSTEMD=y UBAC=n \

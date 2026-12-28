@@ -28,6 +28,6 @@ pkgbase = tempest-selinux-policy
 	sha256sums = 9ea69e62ca1b26d76d0eb2af77861b82418fcda06e46b3d32f6f9461628e69be
 	sha256sums = e632af08560dc25d6e6cdf9992d270fe193256eba9f24deaf9e6c2721af05777
 	sha256sums = 63538f1bf6e2e310ac74b6a2e29f3bb9d65fa86bc86f3c439f95d31dd63239e6
-	sha256sums = 065a5fdc6d29c3f33d148eff0e25b2d4455e1d8a704c2aaa82a994c6046b05c5
+	sha256sums = f5d76f59f166171ff8aa12c54d455a63c973878ef56b7e9cd4b8dd418842ab15
 
 pkgname = tempest-selinux-policy

@@ -1,0 +1,28 @@
+diff --git a/policy/modules/services/container.te b/policy/modules/services/container.te
+index 838447c..4bf7c51 100644
+--- a/policy/modules/services/container.te
++++ b/policy/modules/services/container.te
+@@ -1,5 +1,12 @@
+ policy_module(container)
+
++## <desc>
++##	<p>
++##	Let container_t use NVIDIA and other exposed X server miscellaneous devices.
++##	</p>
++## </desc>
++gen_tunable(tempest_container_gpu, false)
++
+ ## <desc>
+ ##	<p>
+ ##	Allow standard I/O on inherited pipes from an unconfined container monitor.
+@@ -663,3 +670,10 @@ tunable_policy(`container_use_userns_sysadmin || container_use_sysadmin',`
+ ')
+
++# CUDA opens and maps /dev/nvidia* for decoding and encoding. These
++# nodes share a type with /dev/kfd. Keep container_use_dri independent.
++tunable_policy(`tempest_container_gpu',`
++	dev_rw_xserver_misc(container_t)
++	dev_map_xserver_misc(container_t)
++')
++
+ optional_policy(`
