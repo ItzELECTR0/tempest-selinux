@@ -15,6 +15,7 @@ static const struct setting catalog[] = {
     {"tempest_user_tmpfs_execute", "PowerShell and .NET", "Allow executable mappings of user memory-backed files. Turning this off can break PowerShell logins."},
     {"tempest_ssh_unconfined", "Remote shell access", "Let SSH start shells for accounts mapped to the unconfined profile."},
     {"tempest_user_podman", "Rootless Podman", "Enable the container workflow for confined Podman logins. The login also needs its MCS category range."},
+    {"tempest_container_gpu", "Container GPU access", "Let all container_t workloads use exposed NVIDIA devices and other devices with the same label, including /dev/kfd. DRM render nodes use container_use_dri."},
     {"tempest_container_stdio", "Container streams", "Allow containers to use inherited pipes from an unconfined monitor."},
     {"tempest_container_stdio_getattr", "Container pipe metadata", "Allow inspection of inherited pipe metadata when container streams are enabled."},
     {"tempest_steam_execmod", "Steam and Proton", "Allow modified executable mappings for labeled Steam and Proton runtime files."},

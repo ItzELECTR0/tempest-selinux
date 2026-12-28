@@ -112,6 +112,10 @@ grep -Eq 'missing +tempest_user_tmpfs_execute' status.log
 grep -Eq 'unreadable +tempest_wine_loaders' status.log
 grep -Eq 'off +tempest_user_admin' status.log
 grep -Eq 'on +tempest_mkinitcpio' status.log
+grep -Eq 'off +tempest_container_gpu$' status.log
+./test-profile bool container_gpu on --runtime --dry-run >gpu.log 2>&1
+grep -q 'tempest_container_gpu .*off -> on' gpu.log
+[[ ! -e writes && ! -e elevated ]]
 ./test-profile status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema"]==1 and d["booleans"][0]["active"]=="off"'
 ./test-profile bool user_admin
 ./test-profile bool user_admin on --runtime --dry-run
