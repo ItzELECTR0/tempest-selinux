@@ -121,6 +121,8 @@ profile() { fakeroot ./test-profile profile "$@"; }
 reject() { if profile "$@"; then echo "Unexpected success: $*" >&2; exit 1; fi; }
 clean() { [[ ! -e state/pending && ! -e armed ]]; }
 echo '__default__ user_u s0 *' >db
+./test-profile verify --json | python3 -c 'import json,sys; assert json.load(sys.stdin)==dict(schema=1,state="local")'
+if ./test-profile verify --json --json || ./test-profile verify --unexpected; then exit 1; fi
 ./test-profile status >status.log 2>status.err
 grep -q "setempest policy sync" status.err
 grep -Eq 'missing +tempest_user_tmpfs_execute' status.log

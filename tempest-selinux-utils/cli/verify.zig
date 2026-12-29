@@ -35,7 +35,8 @@ fn authentic(status: Text, pin: Text) bool {
 fn signature(comptime part: Text, comptime name: Text, file: Z, pin: Text) !void {
     const dir = signatures ++ part ++ "/";
     var buf: [16384]u8 = undefined;
-    const status = cli.capture(&.{ "/usr/bin/gpgv", "--quiet", "--status-fd", "1", "--keyring", dir ++ "key.gpg", dir ++ name ++ ".sig", file }, &buf) catch return error.SignatureFailed;
+    // gpgv's human "good signature" can precede a failed fingerprint check.
+    const status = cli.capture(&.{ "/usr/bin/gpgv", "--log-file", "/dev/null", "--status-fd", "1", "--keyring", dir ++ "key.gpg", dir ++ name ++ ".sig", file }, &buf) catch return error.SignatureFailed;
     if (!authentic(status, pin)) return error.UnexpectedSigner;
 }
 
@@ -114,12 +115,7 @@ fn component(comptime part: Text, comptime required: []const Text, pin: Text, re
     for (seen) |ok| if (!ok) return error.IncompleteInventory;
 }
 
-pub fn run() !void {
-    if (comptime eq(identity, "source")) {
-        if (!cli.machine) print("Local build. Repository signature checks do not apply.\n", .{});
-        return cli.reply(.{ .schema = 1, .state = "local" });
-    }
-    const pin = identity[0..40];
+fn verifyAll(pin: Text) !Report {
     var result = Report{};
     try component("utils", &.{ "usr/bin/setempest", "usr/lib/tempest/read-booleans" }, pin, &result);
     if (release_present(signatures ++ "manager") != 0 or release_present(root ++ "/usr/bin/setempest-manager") != 0)
@@ -128,6 +124,25 @@ pub fn run() !void {
         try component("policy", &.{"usr/share/selinux/tempest/tempest.pp"}, pin, &result);
         result.policy = true;
     }
+    return result;
+}
+
+pub fn run() !void {
+    if (comptime eq(identity, "source")) {
+        if (!cli.machine) print("Local build. Repository signature checks do not apply.\n", .{});
+        return cli.reply(.{ .schema = 1, .state = "local" });
+    }
+    const pin = identity[0..40];
+    const result = verifyAll(pin) catch |err| {
+        switch (err) {
+            error.UnexpectedSigner => print("The signing key does not match the primary fingerprint {s}.\n", .{pin}),
+            error.DifferentRelease => print("Install matching packages from the same repository and commit.\n", .{}),
+            error.FileUnavailable => print("A file is missing, unreadable, or different from the running executable.\n", .{}),
+            error.SignatureFailed, error.InventoryUnavailable => print("Check the installed verification files and GnuPG.\n", .{}),
+            else => {},
+        }
+        return err;
+    };
     if (!cli.machine) print("Verified {d} installed files.\nPrimary fingerprint  {s}\nRepository and commit  {s}\n", .{ result.count, pin, identity[41..] });
     try cli.reply(.{ .schema = 1, .state = "verified", .identity = identity, .count = result.count, .manager = if (result.manager) |*value| @as(Text, value) else null, .policy = result.policy });
 }
