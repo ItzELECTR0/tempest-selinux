@@ -19,6 +19,12 @@ const usage =
     \\  setempest labels [all|steam|wine|nvidia] [--runner /absolute/path]... [--dry-run]
     \\  setempest watch [--runner /absolute/path]... [--dry-run]
     \\
+    \\Watch service (current user)
+    \\  setempest watch status [--json]
+    \\  setempest watch start|stop [--dry-run] [--json]
+    \\  setempest watch enable|disable [--now] [--dry-run] [--json]
+    \\Service changes accept --expect ACTIVE STARTUP from watch status.
+    \\
     \\Login profiles
     \\  setempest profile list|status
     \\  setempest profile inspect LOGIN --json
@@ -283,14 +289,22 @@ fn run(args: Args) !void {
     }
     if (is(args[0], "session") and args.len > 1 and is(args[1], "check")) return session(args[2..]);
     if (is(args[0], "profile")) return @import("profile.zig").run(args[1..]);
-    if (is(args[0], "labels") or is(args[0], "watch")) return runtime(args[1..], is(args[0], "watch"));
+    if (is(args[0], "watch")) {
+        if (args.len > 1 and args[1][0] != '-') {
+            if (getuid() == 0) return error.DesktopUserRequired;
+            return @import("watch.zig").run(args[1..]);
+        }
+        if (machine) return error.Usage;
+        return runtime(args[1..], true);
+    }
+    if (is(args[0], "labels")) return runtime(args[1..], false);
     return error.Usage;
 }
 
 pub fn main(init: std.process.Init.Minimal) u8 {
     var args = init.args.vector[1..];
     if (args.len > 1 and is(args[args.len - 1], "--json") and
-        (is(args[0], "verify") or is(args[0], "profile") or is(args[0], "policy") or is(args[0], "session") or is(args[0], "labels")))
+        (is(args[0], "verify") or is(args[0], "profile") or is(args[0], "policy") or is(args[0], "session") or is(args[0], "labels") or is(args[0], "watch")))
     {
         machine = true;
         tool_json = 1;
@@ -308,6 +322,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
 
 test {
     _ = labels;
+    _ = @import("watch.zig");
     _ = @import("verify.zig");
     _ = @import("profile.zig");
 }

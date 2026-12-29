@@ -54,6 +54,32 @@ MOCK
 cat >mock-systemctl <<'MOCK'
 #!/usr/bin/bash
 set -eu
+if [[ $1 == --user && $* == *tempest-watch.service* ]]; then
+    echo "$*" >>watch.calls
+    [[ ! -e offline ]]
+    read -r active startup <watch.state
+    if [[ $2 == show ]]; then
+        [[ $* == '--user show tempest-watch.service --property=LoadState,ActiveState,UnitFileState' ]]
+        if [[ -e huge ]]; then head -c 1024 /dev/zero; exit; fi
+        echo "ActiveState=$active"
+        echo "LoadState=loaded"
+        echo "UnitFileState=$startup"
+        exit
+    fi
+    [[ $2 == --no-ask-password && ${!#} == tempest-watch.service ]]
+    [[ $# == 4 || ( $# == 5 && $4 == --now ) ]]
+    [[ ! -e ignore ]] || exit 0
+    case $3 in
+        start) active=active ;;
+        stop) active=inactive ;;
+        enable) startup=enabled; if [[ $4 == --now ]]; then active=active; fi ;;
+        disable) startup=disabled; if [[ $4 == --now ]]; then active=inactive; fi ;;
+        *) exit 1 ;;
+    esac
+    if [[ -e broken ]]; then echo "failed $startup" >watch.state; exit 1; fi
+    echo "$active $startup" >watch.state
+    exit
+fi
 [[ ! -e direct ]]
 case $1 in
     enable) [[ -s state/pending && ! -e fail-arm ]]; touch armed ;;
@@ -123,6 +149,46 @@ clean() { [[ ! -e state/pending && ! -e armed ]]; }
 echo '__default__ user_u s0 *' >db
 ./test-profile verify --json | python3 -c 'import json,sys; assert json.load(sys.stdin)==dict(schema=1,state="local")'
 if ./test-profile verify --json --json || ./test-profile verify --unexpected; then exit 1; fi
+watch_reject() { if ./test-profile watch "$@"; then echo "Unexpected success: $*" >&2; exit 1; fi; }
+watch_reject restart
+watch_reject status --dry-run
+watch_reject start --now
+watch_reject stop --expect active
+watch_reject enable --now --now
+watch_reject enable --dry-run --apply
+watch_reject disable --runner /tmp
+watch_reject --json
+if fakeroot ./test-profile watch start; then exit 1; fi
+[[ ! -e watch.calls ]]
+echo "inactive disabled" >watch.state
+./test-profile watch status --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema"]==1 and d["unit"]=="tempest-watch.service" and d["active"]=="inactive" and d["startup"]=="disabled"'
+./test-profile watch enable --now --dry-run | grep -q 'Would run systemctl --user enable --now tempest-watch.service'
+watch_reject start --expect active disabled --json | grep -q WatchStateChanged
+! grep -q -- --no-ask-password watch.calls
+./test-profile watch start --expect inactive disabled
+[[ $(cat watch.state) == "active disabled" ]]
+./test-profile watch enable
+[[ $(cat watch.state) == "active enabled" ]]
+./test-profile watch stop --apply
+[[ $(cat watch.state) == "inactive enabled" ]]
+./test-profile watch disable
+[[ $(cat watch.state) == "inactive disabled" ]]
+touch broken
+watch_reject enable --now --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["failure"]=="WatchCommandFailed" and d["active"]=="failed" and d["startup"]=="enabled"'
+rm broken
+./test-profile watch enable --now
+[[ $(cat watch.state) == "active enabled" ]]
+touch ignore
+watch_reject disable --now --json | grep -q WatchChangeUnconfirmed
+rm ignore
+./test-profile watch disable --now
+[[ $(cat watch.state) == "inactive disabled" ]]
+for fault in offline huge; do
+    touch "$fault"
+    watch_reject start --json | grep -q WatchManagerUnavailable
+    rm "$fault"
+done
+[[ ! -e elevated ]]
 ./test-profile status >status.log 2>status.err
 grep -q "setempest policy sync" status.err
 grep -Eq 'missing +tempest_user_tmpfs_execute' status.log

@@ -15,11 +15,11 @@ sha256sums=('b62cfd73b78feda9cce266477d9084dfa6a9992ae58e401400ddeee2552ecb84'
             'e46b9d9682cefe3aeab0a5e64dc10b5974ad1ee6613780d7dd2e931f11e708b5'
             '26e638b17c7e15e1f9b59b53370a20e6cb2f8b6af0c5c7baeaaa5e09ba393c1f'
             '78dab77574387752f0326b116d336bc52655d02576db8f1eb105811f822ff175'
-            '12befe62f3ab3f28c272f299c742ac4500e486ad9243eb5154791f333cb5d3b6')
+            '56c4820de6f52fef9c2fd176c16a42c2b5d4c5a85eef1783239b8d4aec7dd825')
 prepare() {
     (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")
     mkdir -p cli
-    cp "$startdir"/cli/{main.zig,labels.zig,booleans.zig,settings.c,read-booleans.c,linux.c,profile.zig,profile.c,verify.zig,release.txt} cli/
+    cp "$startdir"/cli/{main.zig,watch.zig,labels.zig,booleans.zig,settings.c,read-booleans.c,linux.c,profile.zig,profile.c,verify.zig,release.txt} cli/
     if [[ -n ${TEMPEST_RELEASE_ID:-} ]]; then
         [[ $TEMPEST_RELEASE_ID =~ ^[0-9A-F]{40}:[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+:[0-9a-f]{40}$ ]] || return 1
         printf '%s\n' "$TEMPEST_RELEASE_ID" >cli/release.txt

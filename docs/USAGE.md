@@ -213,6 +213,18 @@ The utils package installs an opt-in systemd user service. Run these commands
 as your desktop user. The watcher stays active when you close the manager or
 terminal and follows the lifetime of your systemd user manager.
 
+| Goal | Command |
+| --- | --- |
+| Check current and login settings | `setempest watch status` |
+| Start or stop now without changing future logins | `setempest watch start` or `setempest watch stop` |
+| Change future logins only | `setempest watch enable` or `setempest watch disable` |
+| Start now and on future logins | `setempest watch enable --now` |
+| Stop now and turn off login startup | `setempest watch disable --now` |
+
+Add `--dry-run` to preview a change. If a combined action fails, check both
+settings. The login setting may have changed even if startup failed. You can
+also manage the same service with systemd and inspect its logs.
+
 ```bash
 systemctl --user enable --now tempest-watch.service
 systemctl --user status tempest-watch.service
@@ -335,6 +347,11 @@ tool results. Append `--json` as the last argument to `session check --auto`,
 `labels`, `policy sync` or profile edits. Read the exit status and the schema 1
 object on stdout. Errors can include a `failure` code or individual check
 results. Diagnostics stay on stderr.
+
+The `watchService: 1` capability adds `watch status --json` and JSON replies
+for service changes. Pass the observed `active` and `startup` strings as
+`--expect ACTIVE STARTUP` before `--json` to reject a stale review. Even on
+failure a reply can include the latest observed state.
 
 `setempest profile inspect LOGIN --json` requires administrator access. It
 reports the UID, explicit `tempest` mapping (null means inherited), pending
