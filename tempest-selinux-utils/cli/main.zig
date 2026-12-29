@@ -7,6 +7,7 @@ const usage =
     \\TEMPEST 0.0.1   /   SELinux for Arch
     \\
     \\Inspect
+    \\  setempest verify [--json]
     \\  setempest status [--saved] [--json]
     \\  setempest session check [--auto|--confined|--podman]
     \\  setempest bool list [--all] [--saved]
@@ -270,6 +271,7 @@ pub fn applyFlag(flag: Z) !bool {
 
 fn run(args: Args) !void {
     if (args.len == 0 or is(args[0], "--help") or is(args[0], "help")) return print("{s}", .{usage});
+    if (is(args[0], "verify") and args.len == 1) return @import("verify.zig").run();
     if (is(args[0], "status")) return @import("booleans.zig").status(args[1..]);
     if (is(args[0], "bool")) return @import("booleans.zig").run(args[1..]);
     if (is(args[0], "policy") and args.len >= 2 and is(args[1], "sync")) {
@@ -288,7 +290,7 @@ fn run(args: Args) !void {
 pub fn main(init: std.process.Init.Minimal) u8 {
     var args = init.args.vector[1..];
     if (args.len > 1 and is(args[args.len - 1], "--json") and
-        (is(args[0], "profile") or is(args[0], "policy") or is(args[0], "session") or is(args[0], "labels")))
+        (is(args[0], "verify") or is(args[0], "profile") or is(args[0], "policy") or is(args[0], "session") or is(args[0], "labels")))
     {
         machine = true;
         tool_json = 1;
@@ -306,5 +308,6 @@ pub fn main(init: std.process.Init.Minimal) u8 {
 
 test {
     _ = labels;
+    _ = @import("verify.zig");
     _ = @import("profile.zig");
 }

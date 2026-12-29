@@ -7,6 +7,7 @@ url='https://github.com/ItzELECTR0/tempest-selinux'
 arch=(x86_64)
 license=('GPL-2.0-only')
 depends=(libselinux libsemanage json-c policycoreutils selinux-python systemd procps-ng glibc)
+if [[ -n ${TEMPEST_RELEASE_ID:-} ]]; then depends+=(gnupg); fi
 optdepends=("sudo: terminal elevation" "opendoas: preferred terminal elevation" 'tempest-selinux-policy: runtime labels and TEMPEST login profiles')
 makedepends=('zig>=0.16')
 checkdepends=(desktop-file-utils)
@@ -15,11 +16,15 @@ sha256sums=('0b59eeb41adb0d9d25b69f7d0a5f5520183c49454bf90c968dad0e73233416a7'
             'ecaff930dd070d102e1bf9b9c5604ebb1b6b6afd525a63bbf84da96714f6f0d8'
             '26e638b17c7e15e1f9b59b53370a20e6cb2f8b6af0c5c7baeaaa5e09ba393c1f'
             '78dab77574387752f0326b116d336bc52655d02576db8f1eb105811f822ff175'
-            'ee3fb47fa7eea7d83417bbf65bf4792789e87d54963f1ee9ed0bbb8c0624763d')
+            'bb6f2ec6fcea2b78c8b88c9c77a4339e0ed40a8514bdaac77be6423694226327')
 prepare() {
     (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")
     mkdir -p cli
-    cp "$startdir"/cli/{main.zig,labels.zig,booleans.zig,settings.c,read-booleans.c,linux.c,profile.zig,profile.c} cli/
+    cp "$startdir"/cli/{main.zig,labels.zig,booleans.zig,settings.c,read-booleans.c,linux.c,profile.zig,profile.c,verify.zig,release.txt} cli/
+    if [[ -n ${TEMPEST_RELEASE_ID:-} ]]; then
+        [[ $TEMPEST_RELEASE_ID =~ ^[0-9A-F]{40}:[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+:[0-9a-f]{40}$ ]] || return 1
+        printf '%s\n' "$TEMPEST_RELEASE_ID" >cli/release.txt
+    fi
 }
 
 build() {

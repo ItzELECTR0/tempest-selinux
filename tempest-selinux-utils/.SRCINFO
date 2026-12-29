@@ -27,6 +27,6 @@ pkgbase = tempest-selinux-utils
 	sha256sums = ecaff930dd070d102e1bf9b9c5604ebb1b6b6afd525a63bbf84da96714f6f0d8
 	sha256sums = 26e638b17c7e15e1f9b59b53370a20e6cb2f8b6af0c5c7baeaaa5e09ba393c1f
 	sha256sums = 78dab77574387752f0326b116d336bc52655d02576db8f1eb105811f822ff175
-	sha256sums = ee3fb47fa7eea7d83417bbf65bf4792789e87d54963f1ee9ed0bbb8c0624763d
+	sha256sums = bb6f2ec6fcea2b78c8b88c9c77a4339e0ed40a8514bdaac77be6423694226327
 
 pkgname = tempest-selinux-utils

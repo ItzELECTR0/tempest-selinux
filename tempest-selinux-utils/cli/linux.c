@@ -1,5 +1,6 @@
 // Linux and libselinux ABI glue. All commands are executed directly, without a shell.
 #define _GNU_SOURCE
+#include <sys/mman.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -227,4 +228,35 @@ int invoke(const char *const *argv, char *out, size_t size) {
     if (pid < 0) return -1;
     while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) return -1;
     return failed || !WIFEXITED(status) ? -1 : WEXITSTATUS(status);
+}
+
+// Pin reads to a regular file. Reject symlinks in any path component.
+int release_open(const char *path, int self) {
+    int fd = safe_open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return -1;
+    struct stat file, running;
+    if (fstat(fd, &file) || !S_ISREG(file.st_mode) ||
+        (self && (stat("/proc/self/exe", &running) ||
+                  file.st_dev != running.st_dev || file.st_ino != running.st_ino))) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+int release_present(const char *path) {
+    struct stat st;
+    return !lstat(path, &st) || errno != ENOENT;
+}
+
+// gpgv must authenticate exactly the inventory bytes the caller will parse.
+int release_snapshot(const char *data, size_t size) {
+    int fd = memfd_create("tempest-inventory", MFD_ALLOW_SEALING);
+    if (fd < 0) return -1;
+    if (write(fd, data, size) != (ssize_t)size ||
+        fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)) {
+        close(fd);
+        return -1;
+    }
+    return fd;
 }
