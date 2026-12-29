@@ -30,8 +30,17 @@ jobs:
           submodules: true
           persist-credentials: false
       - name: Test and package on Arch Linux
+        env:
+          DEPLOY: >-
+            ${{ github.event_name != 'pull_request' &&
+                (github.repository == 'ItzELECTR0/tempest-selinux' || vars.TEMPEST_PUBLISH == 'true') &&
+                (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+          FINGERPRINT: ${{ vars.SIGNING_FINGERPRINT }}
         run: |
-          docker run --rm -v "$PWD:/work" -w /work "$ARCH_IMAGE" bash release/arch.sh "$GITHUB_REF"
+          if [[ $DEPLOY == true ]]; then
+            export TEMPEST_DEPLOYMENT="${FINGERPRINT:?Set SIGNING_FINGERPRINT as a repository variable}:$GITHUB_REPOSITORY:$GITHUB_SHA"
+          fi
+          docker run --rm -e TEMPEST_DEPLOYMENT -v "$PWD:/work" -w /work "$ARCH_IMAGE" bash release/arch.sh "$GITHUB_REF"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build
@@ -43,7 +52,7 @@ jobs:
   sign:
     needs: build
     if: >-
-      github.repository == 'ItzELECTR0/tempest-selinux' &&
+      (github.repository == 'ItzELECTR0/tempest-selinux' || vars.TEMPEST_PUBLISH == 'true') &&
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
@@ -56,7 +65,7 @@ jobs:
         with:
           name: build
           path: out
-      - name: Sign packages and repository databases offline
+      - name: Sign installed files, packages and repository databases offline
         env:
           SUBKEY: ${{ secrets.SIGNING_SUBKEY }}
           PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
@@ -64,7 +73,8 @@ jobs:
         run: |
           printf '%s\n' "${PASSPHRASE:?}" "${SUBKEY:?}" |
             docker run --rm -i --network none -v "$PWD/out:/work" -w /work \
-              -v "$PWD/release/sign.sh:/sign.sh:ro" "$ARCH_IMAGE" bash /sign.sh "$CHANNEL" "$FINGERPRINT"
+              -v "$PWD/release:/release:ro" "$ARCH_IMAGE" bash /release/sign.sh \
+                "$CHANNEL" "$FINGERPRINT" "$GITHUB_REPOSITORY" "$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed
@@ -98,7 +108,7 @@ jobs:
 
   aur:
     needs: publish
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && github.repository == 'ItzELECTR0/tempest-selinux'
     environment: aur
     runs-on: ubuntu-latest
     steps:

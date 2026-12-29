@@ -5,6 +5,11 @@ umask 077
 channel=${1:?expected stable or experimental}
 fingerprint=${2:?expected primary fingerprint}
 [[ $fingerprint =~ ^[0-9A-F]{40}$ ]]
+repository=${3:?expected owner/repo}
+commit=${4:?expected commit}
+[[ $repository =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ && $commit =~ ^[a-f0-9]{40}$ ]]
+identity="$fingerprint:$repository:$commit"
+source "$(dirname "$0")/sign-files.sh"
 case $channel in
     stable) db=tempest ;;
     experimental) db=tempest-experimental ;;
@@ -23,7 +28,7 @@ gpg --batch --with-colons --list-secret-keys "$fingerprint" |
 sign() {
     gpg --batch --pinentry-mode loopback --passphrase-fd 3 --local-user "$fingerprint" \
         --detach-sign "$1" 3<<<"$passphrase"
-    gpg --batch --verify "$1.sig" "$1"
+    gpg --batch --assert-signer "$fingerprint" --verify "$1.sig" "$1"
 }
 
 mkdir signed
@@ -34,7 +39,11 @@ for pkg in tempest-selinux-{policy,utils,manager} tempest-selinux; do
     [[ ${#files[@]} == 1 && -f ${files[0]} && ! -L ${files[0]} ]]
     file=${files[0]##*/}
     [[ $file =~ ^$pkg-[0-9][0-9a-z.]*-[0-9.]+-(any|x86_64)\.pkg\.tar\.zst$ ]]
-    cp -- "${files[0]}" "$file"
+    if [[ $pkg == tempest-selinux ]]; then
+        cp -- "${files[0]}" "$file"
+    else
+        seal_package "$PWD/${files[0]}" "$PWD/$file" "${pkg#tempest-selinux-}"
+    fi
     sign "$file"
 done
 repo-add --include-sigs "$db.db.tar.gz" ./*.pkg.tar.zst

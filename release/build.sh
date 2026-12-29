@@ -8,10 +8,21 @@ for pkg in tempest-selinux{,-policy,-utils,-manager}; do
     (cd "$pkg" && makepkg --verifysource && makepkg --printsrcinfo | diff -u .SRCINFO -)
 done
 make test
+bash release/test-signing.sh
+
+# The public identity is applied only to the binary repository build. Generate
+# Stable sources and AUR metadata before enabling it.
+deployment() {
+    if [[ -n ${TEMPEST_DEPLOYMENT:-} ]]; then
+        [[ $TEMPEST_DEPLOYMENT =~ ^[0-9A-F]{40}:[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+:[0-9a-f]{40}$ ]]
+        export TEMPEST_RELEASE_ID="$TEMPEST_DEPLOYMENT"
+    fi
+}
 
 case "$ref" in
     refs/tags/v*)
         python3 release/sources.py "${ref#refs/tags/}" out
+        deployment
         # Build the same standalone recipes that AUR users get.
         export SRCDEST="$PWD/out/sources" PKGDEST="$PWD/out/packages" BUILDDIR="$PWD/.package-build"
         for pkg in tempest-selinux-{policy,utils,manager} tempest-selinux; do
@@ -31,6 +42,7 @@ case "$ref" in
             }
             trap restore_recipes EXIT
             sed -i.orig "/^pkgver=/s/$/$suffix/" "${recipes[@]}"
+            deployment
             ./build-all.sh
         )
         cp dist/*.pkg.tar.zst out/packages/

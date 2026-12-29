@@ -1,5 +1,25 @@
 # TEMPEST validation
 
+## Installed file verification
+
+- Built the utilities and manager packages with a disposable public
+  fingerprint, example fork name and test commit. Both stripped binaries
+  retained that identity. Signed temporary copies of those archives and
+  the existing policy and metapackage archives with a disposable subkey.
+  Inspected the package contents and pacman metadata. In a read-only
+  Bubblewrap root with no network, the packaged CLI verified 1,309 files.
+  Independent SHA-256 checks matched all three inventories.
+- The signing fixture exercised the Experimental repository with a small
+  isolated installation. Both a utilities-only install and a full set passed.
+  A changed manager, changed configuration, damaged inventory or signature,
+  missing inventory and a separate signing key failed verification.
+- The Qt mock tests checked the Overview badge, a different signing identity,
+  changed running image, unsigned result and missing verification data.
+  The generated Stable source archive kept the local build marker.
+- No production keys, hosted publish jobs, pacman installs or live policy
+  changes were involved. The offline checks do not establish that every
+  confined desktop can read every packaged file and invoke GnuPG.
+
 ## Permanent login changes and manager tools
 
 - `make test` passed with Zig 0.18.0-dev.2038 and Qt 6.12.1. The fakeroot

@@ -29,6 +29,7 @@ In a terminal, start with these checks.
 
 ```powershell
 setempest status
+setempest verify
 setempest bool list
 setempest bool list --all
 setempest bool user_wayland --saved
@@ -49,6 +50,10 @@ setempest bool ssh_unconfined on --runtime
 Boolean writes persist across reboot by default. A reload can reset runtime
 changes. `setempest status --saved` compares active and saved values.
 Use `setempest status --json` for scripts.
+
+Prebuilt repository packages support [installed file verification](REPOSITORY.md#check-installed-files).
+The manager checks them on Overview. A source build needs no key and skips
+the automatic check.
 
 The installed CLI requests doas when available, otherwise sudo. A rejected
 request ends the operation. Set `$env:TEMPEST_SU = "sudo"` in PowerShell
