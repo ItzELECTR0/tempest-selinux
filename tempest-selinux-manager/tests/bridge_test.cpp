@@ -105,6 +105,26 @@ private slots:
         }
     }
 
+    void signatures_data() {
+        QTest::addColumn<QString>("mode");
+        for (auto mode : {"success", "wrong-key", "replaced", "unsigned", "missing"})
+            QTest::newRow(mode) << QString(mode);
+    }
+
+    void signatures() {
+        QFETCH(QString, mode);
+        qputenv("TEST_MODE", mode.toUtf8());
+        Bridge bridge;
+        bridge.request("overview", {}, {}, false, false);
+        QTRY_VERIFY(bridge.ready());
+        bridge.request("verify", {}, {}, false, false);
+        QVERIFY(!bridge.privileged() && bridge.busy());
+        QCOMPARE(bridge.verification(), "checking");
+        QTRY_VERIFY(!bridge.busy());
+        QCOMPARE(bridge.verification(), mode == "success" ? "verified" : "failed");
+        QVERIFY(bridge.ready());
+    }
+
     void loginProfile_data() {
         QTest::addColumn<QString>("mode");
         for (auto mode : {"success", "old", "stale", "partial", "pending", "deny"})

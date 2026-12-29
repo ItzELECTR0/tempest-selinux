@@ -1,4 +1,6 @@
 #include "bridge.h"
+#include <QCryptographicHash>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
@@ -48,6 +50,25 @@ QString Bridge::command() const {
     return "setempest " + arguments().join(' ');
 }
 
+QString Bridge::releaseIdentity() const {
+#ifdef TEMPEST_RELEASE_ID
+    return QString::fromLatin1(TEMPEST_RELEASE_ID);
+#else
+    return {};
+#endif
+}
+
+bool Bridge::verifiedRelease() const {
+    const auto doc = QJsonDocument::fromJson(response).object();
+    if (doc["schema"].toInt() != 1 || doc["state"] != "verified" ||
+        doc["identity"].toString() != releaseIdentity()) return false;
+    // The running image can differ from the installed manager after an upgrade.
+    QFile image("/proc/self/exe");
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    return image.open(QIODevice::ReadOnly) && hash.addData(&image) &&
+           doc["manager"].toString().toLatin1() == hash.result().toHex();
+}
+
 bool Bridge::profileRequest() const {
     return current == "inspect" || current == "set" || current == "permanent" ||
            current == "confirm" || current == "rollback";
@@ -94,6 +115,10 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
     if (busy() || awaiting) return;
     if (action != "overview" && !valid) return reject("Refresh status with setempest before editing.");
     if (action == "watch" && watching()) return;
+    if (action == "verify") {
+        if (releaseIdentity().isEmpty()) return;
+        verificationState = "checking";
+    }
     current = action;
     selected.clear();
     if (action == "session") checks.clear();
@@ -255,6 +280,7 @@ bool Bridge::load() {
 }
 
 void Bridge::reject(const QString &reason) {
+    if (current == "verify" || current == "overview") verificationState = "failed";
     if (current == "overview") {
         valid = false;
         data.clear();
@@ -309,6 +335,11 @@ void Bridge::done(int code, QProcess::ExitStatus status) {
     if (editor.admin && code == 126) return reject("Authorization cancelled. Your draft is unchanged.");
     if (editor.admin && code == 127) return reject("Authorization failed. Check your desktop polkit agent and permissions.");
     if (overflow) return reject("Output exceeds 1 MiB. Verify the result in a terminal.");
+    if (current == "verify") {
+        if (code != 0 || !verifiedRelease())
+            return reject("Could not verify the installed release. Check the packages and restart the manager.");
+        verificationState = "verified";
+    }
     if (profileRequest()) {
         const auto doc = QJsonDocument::fromJson(response).object();
         if (code != 0 || !loadProfile(doc)) {

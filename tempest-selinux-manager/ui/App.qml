@@ -66,6 +66,7 @@ ApplicationWindow {
         }
         function onResult(action, success) {
             root.showOutput = !success && (action === "overview" || action === "saved" || action === "boolean")
+            if (success && action === "overview" && backend.releaseIdentity) root.request("verify")
             if (success && (action === "boolean" || action === "syncApplied")) {
                 root.notice = action === "boolean" ? "Change verified. Saved values can be reloaded." : ""
                 messageTimer.restart()

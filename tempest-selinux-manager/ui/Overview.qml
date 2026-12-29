@@ -62,6 +62,55 @@ ScrollView {
             }
         }
         Panel {
+            id: badge
+            visible: !!backend.releaseIdentity
+            Layout.fillWidth: true
+            implicitHeight: integrity.implicitHeight + 32
+            readonly property bool verified: backend.verification === "verified"
+            readonly property bool failed: backend.verification === "failed"
+            border.color: failed ? Theme.warning : Theme.outlineVariant
+            ColumnLayout {
+                id: integrity
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 6
+                RowLayout {
+                    Rectangle {
+                        width: 9; height: 9; radius: 5
+                        color: badge.verified ? Theme.success : badge.failed ? Theme.warning : Theme.textMuted
+                    }
+                    Words {
+                        objectName: "releaseBadge"
+                        Layout.leftMargin: 5
+                        Layout.fillWidth: true
+                        text: badge.verified ? "Release files verified" : badge.failed ?
+                            "Release verification failed" : "Checking release files…"
+                        font.weight: Font.DemiBold
+                    }
+                    Btn {
+                        text: "Verify again"
+                        flatStyle: true
+                        implicitHeight: 30
+                        onClicked: view.host.request("verify")
+                    }
+                }
+                Words {
+                    visible: badge.failed
+                    Layout.fillWidth: true
+                    color: Theme.warning
+                    text: "Restart after an update. If this persists, check the installed packages against your trusted repository."
+                }
+                Words {
+                    Layout.fillWidth: true
+                    size: 12
+                    subtle: true
+                    text: (backend.releaseIdentity.split(":")[1] || "") + "   ·   " +
+                          (backend.releaseIdentity.split(":")[2] || "").slice(0, 12) +
+                          "   ·   Key " + backend.releaseIdentity.split(":")[0]
+                }
+            }
+        }
+        Panel {
             Layout.fillWidth: true
             implicitHeight: facts.implicitHeight + 20
             ColumnLayout {

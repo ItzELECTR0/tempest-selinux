@@ -33,7 +33,10 @@ private slots:
         QVERIFY(!engine.rootObjects().isEmpty());
         auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
-        QTRY_VERIFY(bridge.ready());
+        QTRY_COMPARE(bridge.verification(), "verified");
+        auto badge = findItem(window->contentItem(), "releaseBadge");
+        QVERIFY(badge && badge->isVisible());
+        QCOMPARE(badge->property("text").toString(), "Release files verified");
         window->setProperty("page", 4);
         auto login = window->findChild<QObject *>("loginPage");
         QVERIFY(login && !login->property("loaded").toBool());

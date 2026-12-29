@@ -48,6 +48,18 @@ if [[ $1 == --disable-internal-agent ]]; then
     saved=true
     value=off
 else
+    if [[ "$*" == "verify --json" ]]; then
+        identity='0123456789ABCDEF0123456789ABCDEF01234567:example/fork:1234567890abcdef1234567890abcdef12345678'
+        digest=$(sha256sum "/proc/$PPID/exe" | cut -d' ' -f1)
+        case $TEST_MODE in
+            wrong-key) identity="different:$identity" ;;
+            replaced) digest=wrong ;;
+            unsigned) echo '{"schema":1,"state":"local"}'; exit ;;
+            missing) echo '{"schema":1,"failure":"InventoryUnavailable"}'; exit 1 ;;
+        esac
+        echo "{\"schema\":1,\"state\":\"verified\",\"identity\":\"$identity\",\"manager\":\"$digest\"}"
+        exit
+    fi
     if [[ "$*" == "session check --auto --json" ]]; then
         echo '{"schema":1,"profile":"user","manager":"WrongManagerContext","bus":"ok","audio":"InactiveUnit","graphics":"skip","settings":"skip"}'
         exit 1

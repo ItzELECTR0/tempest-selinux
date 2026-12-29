@@ -7,6 +7,8 @@
 class Bridge : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap snapshot READ snapshot NOTIFY updated)
+    Q_PROPERTY(QString releaseIdentity READ releaseIdentity CONSTANT)
+    Q_PROPERTY(QString verification READ verification NOTIFY updated)
     Q_PROPERTY(QString login READ login CONSTANT)
     Q_PROPERTY(QVariantMap profile READ profile NOTIFY updated)
     Q_PROPERTY(QVariantMap session READ session NOTIFY updated)
@@ -22,6 +24,8 @@ class Bridge : public QObject {
 public:
     Bridge();
     QVariantMap snapshot() const { return data; }
+    QString releaseIdentity() const;
+    QString verification() const { return verificationState; }
     QString login() const { return account; }
     QVariantMap profile() const { return mapping; }
     QVariantMap session() const { return checks; }
@@ -45,7 +49,8 @@ signals:
     void review(QString action, QString summary);
     void result(QString action, bool success);
 private:
-    QString activeMode, account;
+    QString activeMode, account, verificationState;
+    bool verifiedRelease() const;
     QVariantMap mapping, checks;
     bool loadTool(const QJsonObject &doc, bool success);
     bool profileRequest() const;

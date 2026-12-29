@@ -17,6 +17,9 @@ target_link_libraries(appearance PUBLIC Qt6::Gui Qt6::DBus)
 target_include_directories(appearance PUBLIC app)
 qt_add_executable(setempest-manager app/main.cpp app/bridge.cpp app/bridge.h)
 add_dependencies(setempest-manager core)
+if(TEMPEST_RELEASE_ID)
+    target_compile_definitions(setempest-manager PRIVATE TEMPEST_RELEASE_ID="${TEMPEST_RELEASE_ID}")
+endif()
 target_include_directories(setempest-manager PRIVATE core/src)
 target_link_libraries(setempest-manager PRIVATE appearance Qt6::Quick Qt6::QuickControls2 "${SELINUX}" "${lib}")
 file(GLOB ui CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" ui/*.qml)
@@ -32,11 +35,12 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    set(test_identity "0123456789ABCDEF0123456789ABCDEF01234567:example/fork:1234567890abcdef1234567890abcdef12345678")
     add_executable(bridge-test tests/bridge_test.cpp app/bridge.cpp app/bridge.h)
     add_dependencies(bridge-test core)
     target_include_directories(bridge-test PRIVATE core/src app)
     target_link_libraries(bridge-test PRIVATE Qt6::Test "${lib}")
-    target_compile_definitions(bridge-test PRIVATE
+    target_compile_definitions(bridge-test PRIVATE TEMPEST_RELEASE_ID="${test_identity}"
         TEMPEST_CLI="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock"
         TEMPEST_AUTH="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock")
     add_test(NAME bridge COMMAND bridge-test)
@@ -44,7 +48,7 @@ if(BUILD_TESTING)
     add_dependencies(ui-test core)
     target_include_directories(ui-test PRIVATE core/src)
     target_link_libraries(ui-test PRIVATE appearance Qt6::Quick Qt6::QuickControls2 Qt6::Test "${lib}")
-    target_compile_definitions(ui-test PRIVATE
+    target_compile_definitions(ui-test PRIVATE TEMPEST_RELEASE_ID="${test_identity}"
         TEMPEST_CLI="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock"
         TEMPEST_AUTH="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock")
     qt_add_resources(ui-test test_interface PREFIX "/" FILES ${ui} ui/qmldir)

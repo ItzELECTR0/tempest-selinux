@@ -28,6 +28,11 @@ const Editor = extern struct {
             if (self.admin) try self.add("--saved");
             return;
         }
+        if (eq(action, "verify")) {
+            try self.add("verify");
+            try self.add("--json");
+            return;
+        }
         if (eq(action, "session")) {
             try self.add("session");
             try self.add("check");
