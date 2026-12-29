@@ -20,15 +20,16 @@ const usage =
     \\
     \\Login profiles
     \\  setempest profile list|status
-    \\  setempest profile set LOGIN unconfined|user|podman [--repair] [--dry-run]
+    \\  setempest profile set LOGIN unconfined|user|podman [--permanent] [--repair] [--dry-run]
     \\  setempest profile confirm LOGIN [--dry-run]
     \\  setempest profile rollback LOGIN [--dry-run]
     \\
     \\Actions apply immediately. Booleans persist unless you use --runtime.
     \\Use --dry-run to inspect changes. Watch monitors until stopped.
     \\Administrative actions request doas or sudo. Set TEMPEST_SU=sudo to prefer sudo.
-    \\Profiles roll back after 15 minutes without confirmation. Reboot restarts
-    \\the timer. System label repairs persist after login rollback.
+    \\Trials roll back after 15 minutes without confirmation. Reboot restarts
+    \\the timer. Use --permanent to skip the trial or keep its matching target.
+    \\Changes affect future logins. System label repairs persist after rollback.
     \\
 ;
 
@@ -135,7 +136,10 @@ pub fn unit(name: Z, p: Profile, user: bool) !void {
     if (user) {
         var fields = std.mem.splitScalar(u8, context, ':');
         if (!is(p.user, fields.first())) return error.StaleSessionUser;
-    } else if (!is(p.manager, context)) return error.WrongManagerContext;
+    } else if (!is(p.manager, context)) {
+        print("Expected {s} for {s}. The running user manager has a different context.\n", .{ p.manager, name });
+        return error.WrongManagerContext;
+    }
 }
 
 fn runtime(args: Args, watch: bool) !void {

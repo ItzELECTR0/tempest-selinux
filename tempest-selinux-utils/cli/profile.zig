@@ -80,9 +80,9 @@ const Trial = struct {
         return .{ .user = std.mem.span(self.target.user), .range = std.mem.span(self.target.range) };
     }
 
-    fn describe(self: Trial) void {
+    fn describe(self: Trial, permanent: bool) void {
         if (self.old) |old| print("Previous explicit mapping: {s} {s}\n", .{ old.user, old.range }) else print("Previous mapping inherited. Rollback removes the new override.\n", .{});
-        print("Trial: {s} (UID {d}) -> {s} {s} in tempest for future logins.\n", .{ self.login, self.uid, self.target.user, self.target.range });
+        print("{s}: {s} (UID {d}) -> {s} {s} in tempest for future logins.\n", .{ if (permanent) "Permanent" else "Trial", self.login, self.uid, self.target.user, self.target.range });
     }
 
     fn save(self: Trial, dir: c_int) !void {
@@ -123,7 +123,7 @@ const Trial = struct {
         try self.verify();
     }
 
-    fn restore(self: Trial, dir: c_int) !void {
+    fn restore(self: Trial, dir: ?c_int) !void {
         try self.checkAccount();
         var buf: [262144]u8 = undefined;
         const now = try current(self.login, &buf);
@@ -139,7 +139,7 @@ const Trial = struct {
             if (!same(try current(self.login, &buf), self.old)) return error.RollbackFailed;
         }
         print("Restored the original mapping for {s}. Start a fresh login and user manager.\n", .{self.login});
-        try finish(dir);
+        if (dir) |fd| try finish(fd);
     }
 
     fn confirm(self: Trial, dir: c_int, apply_change: bool) !void {
@@ -150,7 +150,7 @@ const Trial = struct {
         if (sessions.len == 0) return error.LoginRequired;
         const unit = try std.fmt.bufPrintSentinel(&buf, "user@{d}.service", .{self.uid}, 0);
         try cli.unit(unit.ptr, self.target, false);
-        if (!apply_change) return print("Dry run. The trial would be confirmed.\\n", .{});
+        if (!apply_change) return print("Dry run. The trial would be confirmed.\n", .{});
         try finish(dir);
         print("Confirmed the mapping for {s}.\n", .{self.login});
     }
@@ -220,11 +220,14 @@ pub fn run(args: Args) !void {
     var apply = true;
     var explicit = false;
     var repair = false;
+    var permanent = false;
     if (set or confirm or rollback) {
         if (set) _ = try named(std.mem.span(args[2]));
         for (args[if (set) @as(usize, 3) else 2..]) |arg| {
             if (is(arg, "--repair") and set and !repair) {
                 repair = true;
+            } else if (is(arg, "--permanent") and set and !permanent) {
+                permanent = true;
             } else if (!explicit) {
                 apply = try cli.applyFlag(arg);
                 explicit = true;
@@ -250,12 +253,32 @@ pub fn run(args: Args) !void {
         },
         1 => {
             const trial = try Trial.parse(record[0..std.mem.indexOfScalar(u8, &record, 0).?]);
-            trial.describe();
+            trial.describe(false);
             if (recover) return trial.restore(dir);
             if (status) return command(&.{ "/usr/bin/systemctl", "list-timers", "--all", "--no-pager", timer }, null);
-            if (set) return error.TrialPending;
+            if (set) {
+                if (!permanent or !is(trial.login, std.mem.span(args[1])) or !is(trial.target.name, std.mem.span(args[2]))) {
+                    print("Resolve the pending trial first. Check setempest profile status.\n", .{});
+                    return error.TrialPending;
+                }
+                try trial.checkAccount();
+                try trial.verify();
+                try prepare(trial, repair and apply);
+                if (!apply) return print("Dry run. Keep this mapping permanently and cancel automatic rollback.\n", .{});
+                try trial.checkAccount();
+                try trial.verify();
+                try finish(dir);
+                return print("Kept the mapping for {s} permanently. Automatic rollback cancelled. Start a fresh login and user manager.\n", .{trial.login});
+            }
             if (!is(trial.login, std.mem.span(args[1]))) return error.WrongLogin;
-            if (confirm) return trial.confirm(dir, apply);
+            if (confirm) return trial.confirm(dir, apply) catch |err| {
+                if (err != error.TimerCleanupFailed and err != error.RecoveryCleanupFailed) {
+                    print("Trial NOT confirmed. Automatic rollback is still pending. Check setempest profile status.\n", .{});
+                    if (err == error.WrongManagerContext or err == error.LoginRequired or err == error.InactiveUnit)
+                        print("Sign in as {s} with a fresh user manager and retry before expiry. Lingering may require a reboot.\nTo keep this mapping without testing the session, use setempest profile set {s} {s} --permanent. This removes automatic recovery.\n", .{ trial.login, trial.login, trial.target.name });
+                }
+                return err;
+            };
             if (!apply) return print("Dry run. The previous mapping would be restored.\n", .{});
             return trial.restore(dir);
         },
@@ -267,26 +290,34 @@ pub fn run(args: Args) !void {
     const target = try named(std.mem.span(args[2]));
     var buf: [262144]u8 = undefined;
     const trial = Trial{ .login = login, .uid = uid, .old = try current(login, &buf), .target = target };
-    trial.describe();
+    trial.describe(permanent);
     if (same(trial.old, trial.proposed())) {
         try trial.verify();
         try prepare(trial, repair and apply);
         return print("Already mapped. No login change.\n", .{});
     }
-    print("Keep an independent administrator login. Test a fresh login and run setempest profile confirm {s} as administrator within 15 minutes of activation or boot.\n", .{login});
+    if (permanent) {
+        print("No trial or automatic rollback. Keep an independent administrator login to undo this change.\n", .{});
+    } else print("Keep an independent administrator login. Test a fresh login and run setempest profile confirm {s} as administrator within 15 minutes of activation or boot.\n", .{login});
     print("Optional --repair can correct system executable and NVIDIA labels. These repairs persist after login rollback.\n", .{});
     try prepare(trial, repair and apply);
     if (!apply) return print("Preview only. No mapping change.\n", .{});
-    try trial.save(dir);
-    arm() catch |err| {
-        try finish(dir);
-        return err;
-    };
+    if (!permanent) {
+        try trial.save(dir);
+        arm() catch |err| {
+            try finish(dir);
+            return err;
+        };
+    }
     trial.apply() catch |err| {
         print("Mapping failed. Attempting immediate recovery.\n", .{});
-        try trial.restore(dir);
+        trial.restore(if (permanent) null else dir) catch |restore_err| {
+            print("Could not verify recovery. Inspect setempest profile list and setempest profile status before logging out.\n", .{});
+            return restore_err;
+        };
         return err;
     };
+    if (permanent) return print("Saved permanently for {s}. No confirmation needed. Start a fresh login and user manager to use it.\n", .{login});
     print("Pending confirmation. Restart the session and user manager. Run setempest profile status as administrator to inspect recovery.\n", .{});
 }
 

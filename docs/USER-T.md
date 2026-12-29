@@ -55,6 +55,13 @@ repeatedly restarts the countdown.
    open. Confirmation checks the mapping, session presence and manager context.
    It relies on you to verify the shell and desktop.
 
+**A failed context check leaves the trial pending.** Check the timer with
+`setempest profile status`. A manager still using the previous identity cannot
+confirm the trial. Retry after a fresh login and manager, or use the
+[permanent switch](USAGE.md#switch-permanently) to keep a known working
+mapping without a session check. This gives up timed recovery. To undo a
+permanent change, [restore the original mapping](#restore-the-original-login-mapping).
+
 **If login fails**, use `setempest profile rollback LOGIN` for immediate recovery.
 Append `--dry-run` to preview instead. Otherwise wait 15 minutes from timer
 activation, including after a reboot. The previous explicit user and range

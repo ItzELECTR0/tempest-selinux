@@ -2,7 +2,7 @@
 
 **Commands now apply changes by default.** Add `--dry-run` to scripts that
 only inspect labels, sync plans or login changes. The old `--apply` spelling
-still works. Login changes keep the [trial timer](#login-profiles).
+still works. Login changes default to a [15-minute trial](#login-profiles).
 
 Launch `setempest-manager` from a terminal or open TEMPEST in the app menu.
 Select **Booleans**, search by name or purpose and choose On or Off.
@@ -278,6 +278,23 @@ the machine running and let the timer restore the previous mapping, or run
 `setempest profile rollback tempest-test` immediately. Start a fresh
 session and user manager after rollback. See the
 [trial guide](USER-T.md#guarded-profile-changes) for recovery limits and label repairs.
+
+### Switch permanently
+
+To return to a known working profile, run these from a working administrator
+account. Replace `LOGIN` with the affected user's Linux login name.
+
+```bash
+setempest profile status
+setempest profile set LOGIN unconfined --permanent --dry-run
+setempest profile set LOGIN unconfined --permanent
+```
+
+**There is no timed recovery with `--permanent`.** Keep a separate administrator
+login available. TEMPEST runs its readiness checks and verifies the mapping.
+Start a fresh login and user manager to use it. No confirmation is needed.
+If the same login is already trying that exact profile, this keeps it and
+cancels automatic rollback. Resolve any other pending trial first.
 
 ## Development
 

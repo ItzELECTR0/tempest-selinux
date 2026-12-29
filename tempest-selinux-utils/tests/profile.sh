@@ -33,7 +33,12 @@ set -eu
 [[ "$1 $2 $3" == "login -S tempest" ]]
 echo "$*" >>mock.calls
 if [[ $4 == -n && $5 == -l ]]; then [[ ! -e unreadable ]]; cat db; exit; fi
-[[ -s state/pending && -e armed && $4 == -N ]]
+[[ $4 == -N ]]
+if [[ -e direct ]]; then
+    [[ ! -e state/pending && ! -e armed ]]
+else
+    [[ -s state/pending && -e armed ]]
+fi
 set -- "$1" "$2" "$3" "${@:5}"
 [[ ! -e fail-write ]]
 head -1 db >new
@@ -49,6 +54,7 @@ MOCK
 cat >mock-systemctl <<'MOCK'
 #!/usr/bin/bash
 set -eu
+[[ ! -e direct ]]
 case $1 in
     enable) [[ -s state/pending && ! -e fail-arm ]]; touch armed ;;
     disable) [[ ! -e state/pending ]]; rm -f armed ;;
@@ -61,7 +67,7 @@ esac
 MOCK
 cat >mock-loginctl <<'MOCK'
 #!/usr/bin/bash
-if [[ $4 == Sessions ]]; then echo 4; else echo yes; fi
+if [[ $4 == Sessions ]]; then [[ -e logged-out ]] || echo 4; exit 0; else echo yes; fi
 MOCK
 cat >mock-ps <<'MOCK'
 #!/usr/bin/bash
@@ -122,6 +128,9 @@ grep -q 'tempest_container_gpu .*off -> on' gpu.log
 if ./test-profile bool user_admin on --runtime --runtime; then exit 1; fi
 if ./test-profile bool ../bad on; then exit 1; fi
 if ./test-profile profile set "$TEST_LOGIN" invalid; then exit 1; fi
+for args in "set $TEST_LOGIN user --permanent --permanent" "confirm $TEST_LOGIN --permanent" "set $TEST_LOGIN user --permanent --unexpected"; do
+    if ./test-profile profile $args; then exit 1; fi
+done
 if TEMPEST_SU=/bin/sh ./test-profile policy sync; then exit 1; fi
 [[ ! -e elevated && ! -e writes ]]
 unset TEMPEST_SU
@@ -159,7 +168,17 @@ touch helper
 fakeroot ./test-profile policy sync --dry-run
 grep -Fxq -- --preview sync.calls
 profile set "$TEST_LOGIN" user --dry-run
+profile set "$TEST_LOGIN" unconfined --permanent --dry-run
 [[ ! -e state ]]
+touch direct
+for fail in not-ready bad-effective fail-write; do
+    touch "$fail"
+    reject set "$TEST_LOGIN" unconfined --permanent
+    rm "$fail"
+    clean
+    [[ $(wc -l <db) == 1 ]]
+done
+rm direct
 reject set root user --apply
 reject set __default__ user --apply
 reject set "$TEST_LOGIN" user --repair --repair
@@ -205,6 +224,40 @@ profile confirm "$TEST_LOGIN"
 clean
 profile set "$TEST_LOGIN" user --apply
 clean
+profile set "$TEST_LOGIN" unconfined --apply
+reject set "$TEST_LOGIN" user --permanent
+touch logged-out
+reject confirm "$TEST_LOGIN"
+rm logged-out
+reject confirm "$TEST_LOGIN" >confirm.log 2>&1
+grep -q 'NOT confirmed' confirm.log
+grep -q "profile set $TEST_LOGIN unconfined --permanent" confirm.log
+profile set "$TEST_LOGIN" unconfined --permanent --dry-run
+[[ -s state/pending && -e armed ]]
+touch bad-effective
+reject set "$TEST_LOGIN" unconfined --permanent
+rm bad-effective
+[[ -e armed ]]
+profile set "$TEST_LOGIN" unconfined --permanent
+clean
+profile recover --apply
+cmp db initial
+touch direct
+profile set "$TEST_LOGIN" user --permanent
+cmp db trial
+touch bad-effective
+reject set "$TEST_LOGIN" unconfined --permanent
+cmp db trial
+rm bad-effective
+profile set "$TEST_LOGIN" unconfined --permanent
+profile set "$TEST_LOGIN" unconfined --permanent
+clean
+rm direct
+profile recover --apply
+cmp db initial
+touch direct
+profile set "$TEST_LOGIN" user --permanent
+rm direct
 profile set "$TEST_LOGIN" unconfined --apply
 cmp db initial
 profile recover --apply
