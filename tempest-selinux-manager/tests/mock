@@ -7,6 +7,33 @@ if [[ $1 == --disable-internal-agent ]]; then
         cancel) exit 126 ;;
         deny) exit 127 ;;
     esac
+    if [[ $1 == profile ]]; then
+        login=$(id -un)
+        [[ $3 == "$login" && "$*" == *" --json" ]]
+        pending=none
+        row=null
+        if [[ $TEST_MODE == pending ]]; then
+            pending=unconfined
+            row='{"user":"unconfined_u","range":"s0-s0:c0.c1023"}'
+        fi
+        if [[ $2 != inspect ]]; then
+            [[ "$*" == *" --expect $UID|test "* ]]
+            case $TEST_MODE in
+                stale) echo '{"schema":1,"failure":"ProfileChanged"}'; exit 1 ;;
+                partial) echo '{"schema":1,"failure":"ProfileReadbackFailed"}'; exit 1 ;;
+            esac
+            if [[ $2 == confirm ]]; then echo '{"schema":1,"failure":"WrongManagerContext"}'; exit 1; fi
+            if [[ $2 == rollback ]]; then row=null; pending=none
+            elif [[ "$*" != *--dry-run* ]]; then
+                [[ "$4" == unconfined ]]
+                row='{"user":"unconfined_u","range":"s0-s0:c0.c1023"}'
+                pending=unconfined
+                if [[ "$*" == *--permanent* ]]; then pending=none; fi
+            fi
+        fi
+        echo "{\"schema\":1,\"store\":\"tempest\",\"login\":\"$login\",\"uid\":$UID,\"mapping\":$row,\"pending\":\"$pending\",\"previous\":null,\"expect\":\"$UID|test\"}"
+        exit
+    fi
     if [[ $1 == bool ]]; then
         case $TEST_MODE in
             stale) echo "BooleanChanged" >&2; exit 1 ;;
@@ -28,4 +55,6 @@ mode=enforcing
 if [[ $TEST_MODE == disabled ]]; then mode=disabled; fi
 active=off
 if [[ $TEST_MODE == changed ]]; then active=on; fi
-echo "{\"schema\":1,\"store\":\"tempest\",\"context\":\"test\",\"mode\":\"$mode\",\"configured\":\"enforcing\",\"complete\":true,\"saved\":$saved,\"booleans\":[{\"name\":\"tempest_user_admin\",\"title\":\"Admin access\",\"active\":\"$active\",\"saved\":\"$value\"}]}"
+tools=1
+if [[ $TEST_MODE == old ]]; then tools=0; fi
+echo "{\"schema\":1,\"tools\":$tools,\"store\":\"tempest\",\"context\":\"user_u:user_r:user_t:s0\",\"mode\":\"$mode\",\"configured\":\"enforcing\",\"complete\":true,\"saved\":$saved,\"booleans\":[{\"name\":\"tempest_user_admin\",\"title\":\"Admin access\",\"active\":\"$active\",\"saved\":\"$value\"}]}"

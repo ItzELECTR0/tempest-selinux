@@ -105,6 +105,56 @@ private slots:
         }
     }
 
+    void loginProfile_data() {
+        QTest::addColumn<QString>("mode");
+        for (auto mode : {"success", "old", "stale", "partial", "pending", "deny"})
+            QTest::newRow(mode) << QString(mode);
+    }
+
+    void loginProfile() {
+        QFETCH(QString, mode);
+        qputenv("TEST_MODE", mode.toUtf8());
+        Bridge bridge;
+        QSignalSpy reviews(&bridge, &Bridge::review);
+        bridge.request("overview", {}, {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        bridge.request("inspect", "another-account", {}, false, false);
+        QTRY_VERIFY(!bridge.busy());
+        if (mode == "old" || mode == "deny") {
+            QVERIFY(bridge.failed() && bridge.profile().isEmpty());
+            return;
+        }
+        QCOMPARE(bridge.profile()["login"].toString(), bridge.login());
+        if (mode == "pending") {
+            bridge.request("confirm", {}, {}, false, false);
+            bridge.approve();
+            QTRY_VERIFY(!bridge.busy());
+            QVERIFY(bridge.failed() && bridge.report().contains("still pending"));
+            bridge.request("rollback", {}, {}, false, false);
+            bridge.approve();
+            QTRY_VERIFY(!bridge.busy());
+            QVERIFY(!bridge.failed() && bridge.profile()["mapping"].isNull());
+            return;
+        }
+        bridge.request("permanent", "someone-else", "unconfined", false, false);
+        QCOMPARE(reviews.size(), 1);
+        QCOMPARE(bridge.command(), "setempest profile set " + bridge.login() +
+                 " unconfined --permanent --expect " + bridge.profile()["expect"].toString() + " --json");
+        bridge.cancel();
+        bridge.approve();
+        QVERIFY(!bridge.busy() && bridge.profile()["mapping"].isNull());
+        bridge.request("permanent", {}, "unconfined", false, false);
+        bridge.approve();
+        QTRY_VERIFY(!bridge.busy());
+        if (mode != "success") {
+            QVERIFY(bridge.failed() && bridge.profile().isEmpty());
+            return;
+        }
+        QVERIFY(!bridge.failed());
+        QCOMPARE(bridge.profile()["mapping"].toMap()["user"].toString(), "unconfined_u");
+        QCOMPARE(bridge.profile()["pending"].toString(), "none");
+    }
+
     void externalEdit() {
         qputenv("TEST_MODE", "changed");
         Bridge bridge;

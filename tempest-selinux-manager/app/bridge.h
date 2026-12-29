@@ -7,6 +7,8 @@
 class Bridge : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap snapshot READ snapshot NOTIFY updated)
+    Q_PROPERTY(QString login READ login CONSTANT)
+    Q_PROPERTY(QVariantMap profile READ profile NOTIFY updated)
     Q_PROPERTY(QString mode READ mode NOTIFY modeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY updated)
     Q_PROPERTY(bool watching READ watching NOTIFY updated)
@@ -19,6 +21,8 @@ class Bridge : public QObject {
 public:
     Bridge();
     QVariantMap snapshot() const { return data; }
+    QString login() const { return account; }
+    QVariantMap profile() const { return mapping; }
     QString mode() const { return activeMode; }
     Q_INVOKABLE void pollMode();
     bool busy() const { return editor.pending; }
@@ -39,7 +43,10 @@ signals:
     void review(QString action, QString summary);
     void result(QString action, bool success);
 private:
-    QString activeMode;
+    QString activeMode, account;
+    QVariantMap mapping;
+    bool profileRequest() const;
+    bool loadProfile(const QJsonObject &doc);
     void updateDisplayedMode(const QString &mode);
     Editor editor{};
     QProcess process, watcher;

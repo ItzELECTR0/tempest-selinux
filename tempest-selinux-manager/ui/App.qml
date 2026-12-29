@@ -27,12 +27,12 @@ ApplicationWindow {
     readonly property int optionsPage: pages.length - 1
     readonly property bool inOptions: page === optionsPage
     property int page: 0
-    readonly property var pages: ["Overview", "Booleans", "Session", "File labels", "Login profiles", "Policy sync", "Options"]
+    readonly property var pages: ["Overview", "Booleans", "Session", "File labels", "My login", "Policy sync", "Options"]
     readonly property var subheads: ["Your current SELinux session and system configuration.",
         "Control which operations SELinux allows across the system.",
         "Check the desktop, user services and graphics devices together.",
         "Inspect or repair the labels used by games and graphics drivers.",
-        "Choose the SELinux identity assigned at the next login.",
+        "Choose how SELinux protects your account the next time you sign in.",
         "Reconcile the installed TEMPEST policy with the running system.",
         "Personalize how TEMPEST looks for your account."]
     property var info: backend.snapshot
@@ -53,7 +53,7 @@ ApplicationWindow {
         onTriggered: backend.pollMode()
     }
     onClosing: event => { if (backend.busy) event.accepted = false }
-    Shortcut { sequences: [ StandardKey.Refresh ]; enabled: !root.inOptions && !backend.busy && !reviewBox.opened; onActivated: root.refresh() }
+    Shortcut { sequences: [ StandardKey.Refresh ]; enabled: !root.inOptions && root.page !== 4 && !backend.busy && !reviewBox.opened; onActivated: root.refresh() }
     Connections {
         target: backend
         function onReview(action, summary) {
@@ -61,7 +61,7 @@ ApplicationWindow {
             reviewBox.open()
         }
         function onResult(action, success) {
-            root.showOutput = !success || (action !== "overview" && action !== "saved")
+            root.showOutput = root.page !== 4 && (!success || (action !== "overview" && action !== "saved"))
             if (success && (action === "boolean" || action === "syncApplied")) {
                 root.notice = action === "boolean" ? "Change verified. Saved values can be reloaded." : "Policy refreshed."
                 messageTimer.restart()
@@ -167,18 +167,19 @@ ApplicationWindow {
                     Words { text: root.pages[root.page]; size: 28 }
                     Words { text: root.subheads[root.page]; subtle: true; Layout.fillWidth: true }
                 }
-                Btn { visible: !root.inOptions; text: backend.busy ? "Working..." : "Refresh"; enabled: !backend.busy; onClicked: root.refresh() }
+                Btn { visible: !root.inOptions && root.page !== 4; text: backend.busy ? "Working..." : "Refresh"; enabled: !backend.busy; onClicked: root.refresh() }
             }
             Words { text: root.notice; visible: text.length > 0; color: Theme.accentText }
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.inOptions ? 3 : Math.min(root.page, 2)
+                currentIndex: root.inOptions ? 3 : root.page === 4 ? 4 : Math.min(root.page, 2)
                 enabled: !backend.busy && (backend.ready || root.inOptions)
                 Overview { host: root }
                 Booleans { host: root }
                 Tools { host: root }
                 OptionsPage {}
+                Login { host: root }
             }
             Panel {
                 visible: root.showOutput && backend.report.length > 0
@@ -230,11 +231,12 @@ ApplicationWindow {
             spacing: 18
             Words { text: "Review change"; size: 21 }
             Words { text: reviewBox.summary; Layout.fillWidth: true; lineHeight: 1.25 }
-            Words { text: backend.command; Layout.fillWidth: true; font.family: "monospace"; size: 12; subtle: true }
+            Words { visible: root.page !== 4; text: backend.command; Layout.fillWidth: true; font.family: "monospace"; size: 12; subtle: true }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 Btn { text: "Cancel"; onClicked: reviewBox.close() }
                 Btn {
+                    objectName: "approveChange"
                     primary: true
                     text: backend.privileged ? "Authorize and apply" : "Apply change"
                     onClicked: { backend.approve(); reviewBox.close() }

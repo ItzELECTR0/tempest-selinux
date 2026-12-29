@@ -20,9 +20,9 @@ pkgbase = tempest-selinux-manager
 	source = CMakeLists.txt
 	source = build.zig
 	source = sources.sha256
-	sha256sums = 20d43b70b556b1c251c8232ef45bad12f787498d122b7b03250192a9d1637f62
+	sha256sums = 7064d022bf48fd140bf176ad39de48fb55a16ad99545ed06ae223102f77d0aef
 	sha256sums = 8e3df438d7c63fa99aaf359c6ed56f57901d2b55edb613d5837cfd82c40a591b
-	sha256sums = 28a040d5d62b45d184b1872981b27f9328832276af249ea63db7de2b059aad93
+	sha256sums = 22e47d1d4bf2ef136d840caecd7cd11a7821bb8810891002e029605946de4c10
 
 pkgname = tempest-selinux-manager
 	depends = qt6-base

@@ -40,6 +40,16 @@ if(BUILD_TESTING)
         TEMPEST_CLI="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock"
         TEMPEST_AUTH="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock")
     add_test(NAME bridge COMMAND bridge-test)
+    add_executable(ui-test tests/ui_test.cpp app/bridge.cpp app/bridge.h)
+    add_dependencies(ui-test core)
+    target_include_directories(ui-test PRIVATE core/src)
+    target_link_libraries(ui-test PRIVATE appearance Qt6::Quick Qt6::QuickControls2 Qt6::Test "${lib}")
+    target_compile_definitions(ui-test PRIVATE
+        TEMPEST_CLI="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock"
+        TEMPEST_AUTH="${CMAKE_CURRENT_SOURCE_DIR}/tests/mock")
+    qt_add_resources(ui-test test_interface PREFIX "/" FILES ${ui} ui/qmldir)
+    add_test(NAME ui COMMAND ui-test)
+    set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=basic;QT_QUICK_BACKEND=software;DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null")
     add_executable(appearance-test tests/appearance_test.cpp)
     target_link_libraries(appearance-test PRIVATE appearance Qt6::Test)
     add_test(NAME appearance COMMAND appearance-test)

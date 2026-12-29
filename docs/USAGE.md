@@ -248,6 +248,18 @@ setempest session check
 
 ## Login profiles
 
+In the manager, open **My login** and choose **Load saved profile**.
+Authorization lets TEMPEST read your account's saved mapping and check for
+a pending trial. The current session can differ from the next login.
+An inherited mapping follows system defaults and group rules.
+
+Choose **Unconfined** or **Confined**, then **15-minute trial** or
+**Permanent**. Use **Check readiness** to preview without changing anything.
+Review the account, identity, range and recovery choice before applying.
+For a pending trial, reopen **My login** and load the profile to confirm,
+roll back or keep a desktop profile permanently. Use the CLI for another
+account or the specialized Podman profile.
+
 Hyprland support is on by default. Confined administration through sudo and
 doas is a separate, system-wide opt-in. Read the
 [scope and checks](USER-T.md#administration-from-user_t) before enabling it.

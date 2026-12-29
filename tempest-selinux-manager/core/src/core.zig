@@ -34,10 +34,29 @@ const Editor = extern struct {
             if (eq(choice, "podman")) try self.add("--podman") else if (eq(choice, "user")) try self.add("--confined") else if (!eq(choice, "unconfined")) return error.InvalidProfile;
             return;
         }
-        if (eq(action, "list") or eq(action, "status")) {
+        const permanent = eq(action, "permanent");
+        const inspect = eq(action, "inspect");
+        const set = eq(action, "set") or permanent;
+        if (inspect or set or eq(action, "confirm") or eq(action, "rollback")) {
+            if (!identifier(name) or eq(name, "__default__") or eq(name, "root")) return error.InvalidLogin;
             self.admin = true;
+            self.review = !inspect and !preview;
             try self.add("profile");
-            try self.add(action);
+            try self.add(if (set) "set" else action);
+            try self.add(name);
+            if (set) {
+                if (!eq(choice, "user") and !eq(choice, "unconfined")) return error.InvalidProfile;
+                try self.add(choice);
+                if (permanent) try self.add("--permanent");
+                if (option) try self.add("--repair");
+            }
+            if (!inspect) {
+                if (live.len == 0 or !std.ascii.isDigit(live[0])) return error.MissingReview;
+                try self.add("--expect");
+                try self.add(live);
+                if (preview) try self.add("--dry-run");
+            }
+            try self.add("--json");
             return;
         }
         self.review = !preview;
@@ -70,16 +89,6 @@ const Editor = extern struct {
         } else if (eq(action, "sync")) {
             try self.add("policy");
             try self.add("sync");
-        } else if (eq(action, "set") or eq(action, "confirm") or eq(action, "rollback")) {
-            if (!identifier(name) or eq(name, "__default__") or eq(name, "root")) return error.InvalidLogin;
-            try self.add("profile");
-            try self.add(action);
-            try self.add(name);
-            if (eq(action, "set")) {
-                if (!eq(choice, "user") and !eq(choice, "unconfined") and !eq(choice, "podman")) return error.InvalidProfile;
-                try self.add(choice);
-                if (option) try self.add("--repair");
-            }
         } else return error.InvalidAction;
         if (preview) try self.add("--dry-run");
     }
@@ -137,4 +146,16 @@ test "desktop operations never request root" {
     try std.testing.expect(!e.admin and !e.review);
     try std.testing.expect(!tempest_plan(&e, "set", "--bad", "user", "", "", false, false));
     try std.testing.expect(!tempest_plan(&e, "run", "", "", "", "", false, false));
+}
+
+test "profile writes require reviewed state and a desktop profile" {
+    var e = Editor{};
+    const expect = std.testing.expect;
+    try expect(tempest_plan(&e, "inspect", "test", "", "", "", false, false));
+    try expect(e.admin and !e.review);
+    try expect(!tempest_plan(&e, "permanent", "test", "user", "", "", false, false));
+    try expect(!tempest_plan(&e, "set", "test", "podman", "1000|", "", false, false));
+    try expect(tempest_plan(&e, "permanent", "test", "unconfined", "1000|", "", true, false));
+    try expect(e.admin and e.review and e.count == 9);
+    try expect(!tempest_start(&e, false));
 }

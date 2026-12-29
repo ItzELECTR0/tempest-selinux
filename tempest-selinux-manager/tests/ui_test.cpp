@@ -1,0 +1,59 @@
+#include "bridge.h"
+#include "themesource.h"
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QTemporaryDir>
+#include <QTest>
+
+extern "C" int security_getenforce() { return 1; }
+
+class UiTest : public QObject {
+    Q_OBJECT
+    static QQuickItem *findItem(QQuickItem *root, const QString &name) {
+        if (root->objectName() == name) return root;
+        for (auto child : root->childItems())
+            if (auto match = findItem(child, name)) return match;
+        return nullptr;
+    }
+private slots:
+    void tools() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("TEST_MODE", "success");
+        QQuickStyle::setStyle("Basic");
+        ThemeSource appearance(dir.path());
+        Bridge bridge;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend", &bridge);
+        engine.rootContext()->setContextProperty("Appearance", &appearance);
+        engine.load(QUrl("qrc:/ui/App.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QTRY_VERIFY(bridge.ready());
+        window->setProperty("page", 4);
+        auto login = window->findChild<QObject *>("loginPage");
+        QVERIFY(login && !login->property("loaded").toBool());
+        bridge.request("inspect", {}, {}, false, false);
+        QTRY_VERIFY(login->property("loaded").toBool());
+        auto click = [window](const char *name) {
+            auto item = findItem(window->contentItem(), name);
+            QVERIFY2(item && item->isEnabled() && item->isVisible(), name);
+            QVERIFY(QMetaObject::invokeMethod(item, "click"));
+        };
+        click("unconfinedChoice");
+        click("permanentMode");
+        click("saveProfile");
+        QVERIFY(bridge.privileged() && bridge.command().contains("--permanent"));
+        click("approveChange");
+        QTRY_VERIFY(!bridge.busy());
+        QVERIFY(!bridge.failed());
+        QVERIFY(login->property("message").toString().contains("permanently"));
+    }
+};
+
+QTEST_MAIN(UiTest)
+#include "ui_test.moc"

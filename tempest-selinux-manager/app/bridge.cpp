@@ -2,6 +2,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <pwd.h>
+#include <unistd.h>
 #include <selinux/selinux.h>
 
 #ifndef TEMPEST_CLI
@@ -10,6 +12,7 @@
 #endif
 
 Bridge::Bridge() {
+    if (const auto *pw = getpwuid(getuid())) account = QString::fromUtf8(pw->pw_name);
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("TEMPEST_SU", "disabled");
     process.setProcessEnvironment(env);
@@ -48,6 +51,48 @@ QString Bridge::command() const {
     return "setempest " + arguments().join(' ');
 }
 
+bool Bridge::profileRequest() const {
+    return current == "inspect" || current == "set" || current == "permanent" ||
+           current == "confirm" || current == "rollback";
+}
+
+static QString describe(const QVariant &value) {
+    if (value.isNull()) return "Inherited from the system";
+    const auto row = value.toMap();
+    return row.value("user").toString() + "  " + row.value("range").toString();
+}
+
+static QVariantMap targetMapping(const QString &choice) {
+    return {{"user", choice == "user" ? "user_u" : "unconfined_u"},
+            {"range", choice == "user" ? "s0" : "s0-s0:c0.c1023"}};
+}
+
+bool Bridge::loadProfile(const QJsonObject &doc) {
+    const auto validRow = [](const QJsonValue &item) {
+        return item.isNull() || (!item["user"].toString().isEmpty() && !item["range"].toString().isEmpty());
+    };
+    const QStringList states{"none", "other", "user", "unconfined", "podman"};
+    const auto token = doc["expect"].toString();
+    if (doc["schema"].toInt() != 1 || doc["store"] != "tempest" ||
+        doc["login"].toString() != account || doc["uid"].toInteger(-1) != getuid() ||
+        !validRow(doc["mapping"]) || !validRow(doc["previous"]) ||
+        !states.contains(doc["pending"].toString()) || token.contains(QChar::Null) ||
+        !token.startsWith(QString::number(getuid()) + "|") || token.toUtf8().size() >= 4096) return false;
+    const auto next = doc.toVariantMap();
+    if (editor.review) {
+        const auto row = next.value("mapping");
+        const auto pending = next.value("pending").toString();
+        if (current == "set" || current == "permanent") {
+            const auto choice = arguments().at(3);
+            if (row.toMap() != targetMapping(choice) ||
+                pending != (current == "set" ? choice : "none")) return false;
+        } else if (pending != "none" ||
+                   row != mapping.value(current == "rollback" ? "previous" : "mapping")) return false;
+    }
+    mapping = next;
+    return true;
+}
+
 void Bridge::request(QString action, QString name, QString choice, bool option, bool preview) {
     if (busy() || awaiting) return;
     if (action != "overview" && !valid) return reject("Refresh status with setempest before editing.");
@@ -63,7 +108,19 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
         }
         if (selected.isEmpty()) return reject("Refresh the policy settings.");
     }
-    const auto live = selected.value("active").toString().toUtf8();
+    if (profileRequest()) {
+        name = account;
+        if (data.value("tools").toInt() != 1 || data.value("store") != "tempest" || account.isEmpty())
+            return reject("A matching TEMPEST policy and utilities are required.");
+        const auto pending = mapping.value("pending").toString();
+        if (action != "inspect" && (mapping.isEmpty() || pending == "other" ||
+            (action == "set" && pending != "none") ||
+            (action == "permanent" && pending != "none" && pending != choice) ||
+            ((action == "rollback" || action == "confirm") && pending == "none")))
+            return reject("Reload your saved profile before making this change.");
+    }
+    const auto live = profileRequest() ? mapping.value("expect").toString().toUtf8()
+                                       : selected.value("active").toString().toUtf8();
     const auto saved = selected.value("saved").toString().toUtf8();
     if (name.contains(QChar::Null) || choice.contains(QChar::Null) ||
         !tempest_plan(&editor, action.toUtf8(), name.toUtf8(), choice.toUtf8(), live, saved, option, preview))
@@ -76,14 +133,22 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
                   + "\n\nActive     " + live + "  →  " + choice;
         summary += option ? "\nRuntime only. A reload or reboot can reset it."
                           : "\nSaved     " + saved + "  →  " + choice + "\nApplies system-wide and survives reboot.";
-    } else if (action == "set") {
-        summary = "Start a 15-minute trial for " + name + " using the " + choice +
-                  " profile. Keep an independent administrator login. Test a new session before confirming.";
-        if (option) summary += "\nSystem label repairs survive rollback.";
-    } else if (action == "rollback") {
-        summary = "Restore the previous mapping for " + name + ". Sign in again to use it.";
-    } else if (action == "confirm") {
-        summary = "Keep the new mapping for " + name + " and stop automatic recovery. Confirm only after a successful fresh login.";
+    } else if (profileRequest()) {
+        const auto before = describe(mapping.value("mapping"));
+        const auto previous = describe(mapping.value("previous"));
+        summary = "Account   " + account + "   ·   tempest\nSaved   " + before + "\n";
+        if (action == "rollback") {
+            summary += "Restore   " + previous + "\n\nEnd the trial. Sign in again to use the previous profile.";
+        } else if (action == "confirm") {
+            summary += "\nKeep the trial profile and stop automatic rollback. Confirm only after testing a fresh login.";
+        } else {
+            summary += "Next login   " + describe(targetMapping(choice)) + "\n\n";
+            summary += action == "permanent"
+                ? "Save permanently without automatic rollback. You’ll need administrator access to switch back."
+                : "Start a 15-minute trial. Test a fresh login and confirm before the previous profile is restored.";
+            summary += " Keep a separate administrator signed in.";
+            if (option) summary += "\nSystem label repairs persist after rollback.";
+        }
     } else if (action == "sync") {
         summary = "Repair store labels, import packaged modules and reload TEMPEST. Temporary settings may reset.";
     } else if (action == "watch") {
@@ -177,6 +242,7 @@ bool Bridge::load() {
         keys.insert(key);
     }
     if (saved) next["context"] = data["context"];
+    if (next.value("store") != "tempest" || next.value("tools").toInt() != 1) mapping.clear();
     data = next;
     valid = true;
     updateDisplayedMode(data.value("mode").toString());
@@ -187,6 +253,7 @@ void Bridge::reject(const QString &reason) {
     if (current == "overview") {
         valid = false;
         data.clear();
+        mapping.clear();
         updateDisplayedMode({});
     }
     tempest_finish(&editor, false);
@@ -202,16 +269,31 @@ void Bridge::done(int code, QProcess::ExitStatus status) {
     if (editor.admin && code == 126) return reject("Authorization cancelled. Your draft is unchanged.");
     if (editor.admin && code == 127) return reject("Authorization failed. Check your desktop polkit agent and permissions.");
     if (overflow) return reject("Output exceeds 1 MiB. Verify the result in a terminal.");
+    if (profileRequest()) {
+        const auto doc = QJsonDocument::fromJson(response).object();
+        if (code != 0 || !loadProfile(doc)) {
+            const auto reason = doc.value("failure").toString();
+            if (current == "confirm" && (reason == "WrongManagerContext" || reason == "InactiveUnit" || reason == "LoginRequired"))
+                return reject("Trial still pending. Sign in with fresh user services and confirm before rollback. A restart may be needed.");
+            mapping.clear();
+            if (reason == "ProfileChanged" || reason == "AccountChanged")
+                return reject("Your saved profile or trial changed. Reload it and review again.");
+            if (reason == "LoginNotReady" || reason == "NvidiaLabelMismatch")
+                return reject("Login checks failed. Check system labels and policy settings before switching.");
+            if (current == "inspect") return reject("Could not read your login settings. Check the installed policy and utilities.");
+            return reject("Could not verify the saved profile. Reload it before signing out or trying again.");
+        }
+    }
     if (code != 0) {
         if (current == "overview") return reject("Could not load SELinux status. Check that tempest-selinux-utils provides /usr/bin/setempest and refresh.");
         return reject(QString::fromUtf8(response + diagnostic).trimmed() + "\nCommand failed. Check current state before retrying.");
     }
     if (current == "overview" || current == "saved") {
         if (!load()) return reject("Invalid status data. Check the installed TEMPEST utilities version.");
-    } else {
+    } else if (!profileRequest()) {
         output = QString::fromUtf8(response + diagnostic).trimmed();
     }
-    const QString action = current == "sync" && editor.review ? "syncApplied" : current;
+    const QString action = profileRequest() && arguments().contains("--dry-run") ? "profilePreview" : current == "sync" && editor.review ? "syncApplied" : current;
     tempest_finish(&editor, true);
     emit updated();
     emit result(action, true);
