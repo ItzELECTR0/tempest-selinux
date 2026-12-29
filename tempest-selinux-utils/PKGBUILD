@@ -6,17 +6,16 @@ pkgdesc='TEMPEST SELinux boolean, login and runtime labeling utilities'
 url='https://github.com/ItzELECTR0/tempest-selinux'
 arch=(x86_64)
 license=('GPL-2.0-only')
-depends=(libselinux libsemanage json-c policycoreutils selinux-python systemd procps-ng glibc)
+depends=(libselinux libsemanage json-c policycoreutils selinux-python systemd systemd-libs procps-ng glibc)
 if [[ -n ${TEMPEST_RELEASE_ID:-} ]]; then depends+=(gnupg); fi
 optdepends=("sudo: terminal elevation" "opendoas: preferred terminal elevation" 'tempest-selinux-policy: runtime labels and TEMPEST login profiles')
 makedepends=('zig>=0.16')
-checkdepends=(desktop-file-utils)
-source=(build.zig tempest-watch.desktop tempest-profile-rollback.{timer,service} sources.sha256)
-sha256sums=('0b59eeb41adb0d9d25b69f7d0a5f5520183c49454bf90c968dad0e73233416a7'
-            'ecaff930dd070d102e1bf9b9c5604ebb1b6b6afd525a63bbf84da96714f6f0d8'
+source=(build.zig tempest-watch.service tempest-profile-rollback.{timer,service} sources.sha256)
+sha256sums=('b62cfd73b78feda9cce266477d9084dfa6a9992ae58e401400ddeee2552ecb84'
+            'e46b9d9682cefe3aeab0a5e64dc10b5974ad1ee6613780d7dd2e931f11e708b5'
             '26e638b17c7e15e1f9b59b53370a20e6cb2f8b6af0c5c7baeaaa5e09ba393c1f'
             '78dab77574387752f0326b116d336bc52655d02576db8f1eb105811f822ff175'
-            '89e34b24150a405df4332a622a478d1984d3d999a778067380d14119f7a40815')
+            '12befe62f3ab3f28c272f299c742ac4500e486ad9243eb5154791f333cb5d3b6')
 prepare() {
     (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")
     mkdir -p cli
@@ -33,7 +32,7 @@ build() {
 
 check() {
     zig build test
-    desktop-file-validate tempest-watch.desktop
+    grep -Fxq "ExecStart=/usr/bin/setempest watch" tempest-watch.service
     "$srcdir/out/bin/setempest" --help
 }
 
@@ -41,5 +40,5 @@ package() {
     install -Dm644 -t "$pkgdir/usr/lib/systemd/system/" tempest-profile-rollback.{service,timer}
     install -Dm755 "$srcdir/out/bin/setempest" "$pkgdir/usr/bin/setempest"
     install -Dm755 "$srcdir/out/bin/read-booleans" "$pkgdir/usr/lib/tempest/read-booleans"
-    install -Dm644 tempest-watch.desktop "$pkgdir/etc/xdg/autostart/tempest-watch.desktop"
+    install -Dm644 tempest-watch.service "$pkgdir/usr/lib/systemd/user/tempest-watch.service"
 }

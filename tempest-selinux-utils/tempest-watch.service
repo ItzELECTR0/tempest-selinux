@@ -1,0 +1,11 @@
+[Unit]
+Description=TEMPEST Steam and Wine label watcher
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/setempest watch
+Restart=on-abnormal
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

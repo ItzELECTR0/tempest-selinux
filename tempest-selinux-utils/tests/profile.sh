@@ -116,7 +116,7 @@ exit 9
 MOCK
 cp mock-doas mock-sudo
 chmod +x mock-*
-zig build-exe main.zig linux.c profile.c settings.c -lc -lselinux -lsemanage -ljson-c -femit-bin=test-profile
+zig build-exe main.zig linux.c profile.c settings.c -lc -lselinux -lsystemd -lsemanage -ljson-c -femit-bin=test-profile
 profile() { fakeroot ./test-profile profile "$@"; }
 reject() { if profile "$@"; then echo "Unexpected success: $*" >&2; exit 1; fi; }
 clean() { [[ ! -e state/pending && ! -e armed ]]; }

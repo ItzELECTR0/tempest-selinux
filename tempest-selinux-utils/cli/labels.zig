@@ -12,6 +12,7 @@ extern fn new_monitor() c_int;
 extern fn changed(c_int) c_int;
 extern fn labels_start() c_int;
 extern fn labels_end() void;
+extern fn sd_notify(c_int, [*:0]const u8) c_int;
 extern fn desktop_domain() c_int;
 extern fn check_inode([*:0]const u8, [*:0]const u8, c_int, c_int, c_int, c_int) c_int;
 extern fn close(c_int) c_int;
@@ -232,7 +233,11 @@ pub fn reconcile(opts: *const Options, home: Path) !void {
             if (scan.failures > 0) return error.IncompleteScan;
             return;
         }
-        if (first) print("Watching runtime directories for updates.\n", .{});
+        if (first) {
+            // A service start should wait for the initial scan and inotify watches.
+            if (sd_notify(0, "READY=1") < 0) return error.WatchNotifyFailed;
+            print("Watching runtime directories for updates.\n", .{});
+        }
         first = false;
         if (changed(fd) != 0) return error.InotifyReadFailed;
     }

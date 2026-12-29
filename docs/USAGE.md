@@ -209,20 +209,25 @@ updaters such as ProtonPlus. It watches parent directories before scanning
 children, coalesces events and skips unchanged runtime directories. A queue
 overflow triggers a full reconciliation. It never needs a privileged daemon.
 
-The utils package installs an XDG autostart entry. **For Hyprland with a Lua
-startup list and no XDG autostart**, add this inside your existing
-`hl.on("hyprland.start", function ()` block in your Hyprland configuration,
-before your game launchers. Use one startup mechanism.
+The utils package installs an opt-in systemd user service. Run these commands
+as your desktop user. The watcher stays active when you close the manager or
+terminal and follows the lifetime of your systemd user manager.
 
-```lua
-hl.exec_cmd("sh -c 'if [ -x /usr/bin/setempest ]; then exec /usr/bin/setempest watch; fi'")
+```bash
+systemctl --user enable --now tempest-watch.service
+systemctl --user status tempest-watch.service
+journalctl --user -u tempest-watch.service
+systemctl --user disable --now tempest-watch.service
 ```
 
-For the current session, run `setempest watch` without privilege in a terminal.
-Wait for the first scan to finish before launching a game. Leave it running until
-logout. If a launcher replaces files and immediately executes them, a race is
-possible. Retry after the watcher reports the update. A missed update while
-the watcher was stopped is picked up on its next start. No service is installed.
+On upgrade the package removes its old XDG autostart entry. End any running
+foreground or autostart watcher and remove any manual startup command (including
+Hyprland startup entries) before starting the service to avoid duplicate scans.
+You can still run `setempest watch` directly for a foreground session.
+
+Wait for the first scan to finish before launching a game. If a launcher replaces
+files and immediately executes them, a race is possible. Retry after the watcher
+reports the update. A missed update is picked up on its next start.
 
 Use `setempest labels --dry-run`, `setempest labels steam --dry-run` or
 `setempest labels wine --dry-run` for a preview. Remove `--dry-run` to repair. The scanner checks known

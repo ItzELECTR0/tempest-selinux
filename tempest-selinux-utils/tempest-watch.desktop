@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=TEMPEST runtime labels
-Comment=Maintain SELinux labels as desktop runtimes are replaced
-TryExec=/usr/bin/setempest
-Exec=/usr/bin/setempest watch
-Terminal=false
-NoDisplay=true

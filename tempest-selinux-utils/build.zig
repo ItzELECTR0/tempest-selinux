@@ -10,6 +10,7 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     mod.linkSystemLibrary("selinux", .{});
+    mod.linkSystemLibrary("systemd", .{ .use_pkg_config = .no });
     const reader = b.createModule(.{
         .target = target,
         .optimize = optimize,
