@@ -21,9 +21,15 @@ Inactive audio can mean that nothing is playing. If services have a different
 profile, save your work and restart to get a fresh user manager.
 
 Use **File labels** to check games or graphics devices before repairing them.
-Selecting a specific Wine runner limits discovery to that folder. Monitoring
-applies automatic repairs until stopped or the window closes. **Policy sync**
-has a separate preview and asks for approval before reloading the policy.
+Selecting a specific Wine runner limits the manual check or repair to that
+folder. Under **Background monitoring**, **Start** and **Stop** control the
+current session. **Enable** and **Disable** control startup at future logins.
+The [user service](#automatic-runtime-labels) watches standard Steam and Wine
+folders and keeps running after you close TEMPEST. Use **Refresh** to see
+changes made in a terminal.
+
+**Policy sync** has a separate preview and asks for approval before reloading
+the policy.
 
 In a terminal, start with these checks.
 

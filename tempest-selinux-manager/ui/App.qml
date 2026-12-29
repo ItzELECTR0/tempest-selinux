@@ -147,7 +147,6 @@ ApplicationWindow {
                         }
                     }
                 }
-                Words { visible: backend.watching; text: "Watching runtime labels"; color: Theme.success; size: 12 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.outlineVariant }
                 RowLayout {
                     Layout.margins: 10

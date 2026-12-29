@@ -66,6 +66,22 @@ const Editor = extern struct {
             try self.add("--json");
             return;
         }
+        if (eq(action, "watch")) {
+            if (name.len != 0 or option or preview) return error.InvalidScope;
+            try self.add("watch");
+            try self.add(choice);
+            if (!eq(choice, "status")) {
+                if (!eq(choice, "start") and !eq(choice, "stop") and !eq(choice, "enable") and !eq(choice, "disable")) return error.InvalidAction;
+                if ((!eq(live, "active") and !eq(live, "inactive") and !eq(live, "failed")) or
+                    (!eq(saved, "enabled") and !eq(saved, "disabled") and !eq(saved, "enabled-runtime"))) return error.MissingReview;
+                self.review = true;
+                try self.add("--expect");
+                try self.add(live);
+                try self.add(saved);
+            }
+            try self.add("--json");
+            return;
+        }
         self.review = !preview;
         self.admin = true;
         if (eq(action, "boolean")) {
@@ -81,13 +97,11 @@ const Editor = extern struct {
                 try self.add("--expect-saved");
                 try self.add(saved);
             }
-        } else if (eq(action, "labels") or eq(action, "watch")) {
-            const watch = eq(action, "watch");
+        } else if (eq(action, "labels")) {
             if (!eq(choice, "steam") and !eq(choice, "wine") and !eq(choice, "nvidia") and !eq(choice, "all")) return error.InvalidScope;
             self.admin = !preview and eq(choice, "nvidia");
-            if (watch and !eq(choice, "all")) return error.InvalidScope;
             try self.add(action);
-            if (!watch) try self.add(choice);
+            try self.add(choice);
             if (name.len > 0) {
                 if (name[0] != '/' or (!eq(choice, "all") and !eq(choice, "wine")) or std.mem.indexOfAny(u8, name, "\n\r") != null) return error.InvalidPath;
                 try self.add("--runner");
@@ -169,4 +183,16 @@ test "profile writes require reviewed state and a desktop profile" {
     try expect(tempest_plan(&e, "permanent", "test", "unconfined", "1000|", "", true, false));
     try expect(e.admin and e.review and e.count == 9);
     try expect(!tempest_start(&e, false));
+}
+
+test "watch service changes require a reviewed user unit state" {
+    var e = Editor{};
+    const expect = std.testing.expect;
+    try expect(tempest_plan(&e, "watch", "", "status", "", "", false, false));
+    try expect(!e.review and !e.admin and e.count == 3);
+    try expect(!tempest_plan(&e, "watch", "", "start", "", "", false, false));
+    try expect(!tempest_plan(&e, "watch", "/tmp/wine", "start", "inactive", "disabled", false, false));
+    try expect(!tempest_plan(&e, "watch", "", "restart", "inactive", "disabled", false, false));
+    try expect(tempest_plan(&e, "watch", "", "enable", "active", "disabled", false, false));
+    try expect(e.review and !e.admin and e.count == 6 and !tempest_start(&e, false));
 }

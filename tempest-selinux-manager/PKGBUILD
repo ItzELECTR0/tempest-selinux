@@ -12,7 +12,7 @@ checkdepends=(desktop-file-utils)
 source=(CMakeLists.txt build.zig sources.sha256)
 sha256sums=('76c998e37f4e67f3be616096ed91c227989196c45b3bcc27f7c4c75b8f432821'
             '8e3df438d7c63fa99aaf359c6ed56f57901d2b55edb613d5837cfd82c40a591b'
-            '1e67a8f6bab1585cc8f2e928df36bf5b7c25bfc35adf67e26d83ac71777b4a8e')
+            '24180ba8a77d8661f4a07161c019d4e3555f2c56108460909ba0f188ffd5c332')
 
 prepare() {
     (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")

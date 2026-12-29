@@ -18,25 +18,11 @@ Bridge::Bridge() {
     auto env = QProcessEnvironment::systemEnvironment();
     env.insert("TEMPEST_SU", "disabled");
     process.setProcessEnvironment(env);
-    watcher.setProcessEnvironment(env);
     connect(&process, &QProcess::readyReadStandardOutput, this, &Bridge::read);
     connect(&process, &QProcess::readyReadStandardError, this, &Bridge::read);
     connect(&process, &QProcess::finished, this, &Bridge::done);
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) reject(process.errorString());
-    });
-    watcher.setStandardOutputFile(QProcess::nullDevice());
-    watcher.setStandardErrorFile(QProcess::nullDevice());
-    connect(&watcher, &QProcess::stateChanged, this, &Bridge::updated);
-    connect(&watcher, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            watcherLog = "The watcher could not start. Check the installed utilities.";
-            emit updated();
-        }
-    });
-    connect(&watcher, &QProcess::finished, this, [this] {
-        watcherLog = stopping ? "Automatic repairs stopped." : "Monitoring stopped unexpectedly. Check your session and run a manual scan.";
-        emit updated();
     });
 }
 
@@ -114,7 +100,6 @@ bool Bridge::loadProfile(const QJsonObject &doc) {
 void Bridge::request(QString action, QString name, QString choice, bool option, bool preview) {
     if (busy() || awaiting) return;
     if (action != "overview" && !valid) return reject("Refresh status with setempest before editing.");
-    if (action == "watch" && watching()) return;
     if (action == "verify") {
         if (releaseIdentity().isEmpty()) return;
         verificationState = "checking";
@@ -125,6 +110,11 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
     if ((action == "session" || action == "labels" || action == "watch" || action == "sync") &&
         data.value("tools").toInt() != 1)
         return reject("Update the TEMPEST utilities to use this tool.");
+    if (action == "watch") {
+        if (data.value("watchService").toInt() != 1)
+            return reject("Update the TEMPEST utilities to manage background monitoring.");
+        selected = service;
+    }
     if (action == "boolean") {
         for (const auto &row : data.value("booleans").toList()) {
             if (row.toMap().value("name").toString() == name) {
@@ -147,7 +137,7 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
     }
     const auto live = profileRequest() ? mapping.value("expect").toString().toUtf8()
                                        : selected.value("active").toString().toUtf8();
-    const auto saved = selected.value("saved").toString().toUtf8();
+    const auto saved = selected.value(action == "watch" ? "startup" : "saved").toString().toUtf8();
     if (name.contains(QChar::Null) || choice.contains(QChar::Null) ||
         !tempest_plan(&editor, action.toUtf8(), name.toUtf8(), choice.toUtf8(), live, saved, option, preview))
         return reject("Check the selected value, login name or absolute runner path.");
@@ -178,14 +168,21 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
     } else if (action == "sync") {
         summary = "Repair store labels, import packaged modules and reload TEMPEST. Temporary settings may reset.";
     } else if (action == "watch") {
-        summary = "Repair runtime labels now and on updates until stopped or the manager closes.";
+        if (choice == "start")
+            summary = "Start monitoring Steam and Wine for " + account + "? Repairs begin now and continue after you close TEMPEST. Your login setting stays the same.";
+        else if (choice == "stop")
+            summary = "Stop monitoring Steam and Wine for " + account + " now? Existing repairs and your login setting stay in place.";
+        else if (choice == "enable")
+            summary = "Start monitoring Steam and Wine whenever " + account + " signs in? This leaves the current session unchanged.";
+        else
+            summary = "Turn off automatic startup for " + account + "? This leaves the current session unchanged.";
     } else {
         const QString scope = choice == "all" ? "Steam and Wine" : choice == "nvidia" ? "NVIDIA devices" :
                               choice == "steam" ? "Steam" : "Wine";
         summary = "Repair file labels for " + scope + ". These changes persist.";
     }
     emit updated();
-    if ((action == "watch" || action == "labels") && !name.isEmpty())
+    if (action == "labels" && !name.isEmpty())
         summary += "\nOnly check the Wine runner at " + name;
     emit review(action, summary);
 }
@@ -200,13 +197,6 @@ void Bridge::approve() {
     start(true);
 }
 
-void Bridge::stopWatcher() {
-    if (watching()) {
-        stopping = true;
-        watcher.terminate();
-    }
-}
-
 void Bridge::start(bool approved) {
     if (!tempest_start(&editor, approved)) return;
     overflow = failure = false;
@@ -214,15 +204,8 @@ void Bridge::start(bool approved) {
     diagnostic.clear();
     output.clear();
     const auto args = arguments();
+    if (current == "watch") service.clear();
     emit updated();
-    if (current == "watch") {
-        watcherLog.clear();
-        stopping = false;
-        watcher.start(TEMPEST_CLI, args);
-        tempest_finish(&editor, true);
-        emit updated();
-        return;
-    }
     if (editor.admin) {
         process.start(TEMPEST_AUTH, QStringList{"--disable-internal-agent", TEMPEST_CLI} + args);
     } else {
@@ -273,6 +256,7 @@ bool Bridge::load() {
     }
     if (saved) next["context"] = data["context"];
     if (next.value("store") != "tempest" || next.value("tools").toInt() != 1) mapping.clear();
+    service.clear();
     data = next;
     valid = true;
     updateDisplayedMode(data.value("mode").toString());
@@ -284,6 +268,7 @@ void Bridge::reject(const QString &reason) {
     if (current == "overview") {
         valid = false;
         data.clear();
+        service.clear();
         mapping.clear();
         updateDisplayedMode({});
     }
@@ -354,6 +339,30 @@ void Bridge::done(int code, QProcess::ExitStatus status) {
             if (current == "inspect") return reject("Could not read your login settings. Check the installed policy and utilities.");
             return reject("Could not verify the saved profile. Reload it before signing out or trying again.");
         }
+    }
+    if (current == "watch") {
+        const auto doc = QJsonDocument::fromJson(response).object();
+        const auto active = doc["active"].toString();
+        const auto startup = doc["startup"].toString();
+        const QStringList states{"active", "inactive", "failed", "activating", "deactivating", "reloading", "maintenance", "refreshing"};
+        const QStringList settings{"enabled", "disabled", "enabled-runtime"};
+        if (doc["schema"].toInt() == 1 && doc["unit"] == "tempest-watch.service" &&
+            doc["preview"] == false && states.contains(active) && settings.contains(startup))
+            service = doc.toVariantMap();
+        if (service.isEmpty()) {
+            if (doc["failure"] == "WatchUnitUnavailable")
+                return reject("The monitoring service is missing or unavailable. Check the installed TEMPEST utilities.");
+            return reject("Couldn’t read the monitoring service. Refresh or sign in again to reconnect to user services.");
+        }
+        if (doc["failure"] == "WatchStateChanged")
+            return reject("Monitoring changed elsewhere. Review the current settings and try again.");
+        const auto choice = arguments().at(1);
+        if (choice == "start" && active == "failed")
+            return reject("Monitoring failed to start. Check that the TEMPEST policy is running and your user services are unconfined.");
+        if (code != 0 || !doc["failure"].isNull() ||
+            (choice == "start" && active != "active") || (choice == "stop" && active != "inactive") ||
+            (choice == "enable" && startup != "enabled") || (choice == "disable" && startup != "disabled"))
+            return reject("Couldn’t confirm the change. Check the current settings before retrying.");
     }
     if (current == "session" || current == "labels" || current == "sync") {
         const auto doc = QJsonDocument::fromJson(response).object();

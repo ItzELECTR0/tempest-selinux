@@ -64,6 +64,31 @@ else
         echo '{"schema":1,"profile":"user","manager":"WrongManagerContext","bus":"ok","audio":"InactiveUnit","graphics":"skip","settings":"skip"}'
         exit 1
     fi
+    if [[ "$1" == watch ]]; then
+        [[ -n ${TEST_WATCH:-} ]]
+        active=inactive
+        startup=disabled
+        failure=null
+        if [[ -f $TEST_WATCH ]]; then read -r active startup <"$TEST_WATCH"; fi
+        if [[ "$*" != "watch status --json" ]]; then
+            [[ $# == 6 && $3 == --expect && $6 == --json ]]
+            if [[ "$4 $5" != "$active $startup" ]]; then
+                failure='"WatchStateChanged"'
+            else
+                case $2 in
+                    start) active=active ;;
+                    stop) active=inactive ;;
+                    enable) startup=enabled ;;
+                    disable) startup=disabled ;;
+                    *) exit 1 ;;
+                esac
+                echo "$active $startup" >"$TEST_WATCH"
+            fi
+        fi
+        echo "{\"schema\":1,\"unit\":\"tempest-watch.service\",\"active\":\"$active\",\"startup\":\"$startup\",\"preview\":false,\"failure\":$failure}"
+        [[ $failure == null ]]
+        exit
+    fi
     if [[ "$*" == "labels all --dry-run --json" ]]; then
         echo '{"schema":1,"checked":42,"fixes":3,"failures":0}'
         exit
@@ -79,4 +104,6 @@ active=off
 if [[ $TEST_MODE == changed ]]; then active=on; fi
 tools=1
 if [[ $TEST_MODE == old ]]; then tools=0; fi
-echo "{\"schema\":1,\"tools\":$tools,\"store\":\"tempest\",\"context\":\"user_u:user_r:user_t:s0\",\"mode\":\"$mode\",\"configured\":\"enforcing\",\"complete\":true,\"saved\":$saved,\"booleans\":[{\"name\":\"tempest_user_admin\",\"title\":\"Admin access\",\"active\":\"$active\",\"saved\":\"$value\"}]}"
+watch=1
+if [[ $TEST_MODE == no-watch ]]; then watch=0; fi
+echo "{\"schema\":1,\"tools\":$tools,\"watchService\":$watch,\"store\":\"tempest\",\"context\":\"user_u:user_r:user_t:s0\",\"mode\":\"$mode\",\"configured\":\"enforcing\",\"complete\":true,\"saved\":$saved,\"booleans\":[{\"name\":\"tempest_user_admin\",\"title\":\"Admin access\",\"active\":\"$active\",\"saved\":\"$value\"}]}"

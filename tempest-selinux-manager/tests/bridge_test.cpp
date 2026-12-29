@@ -1,5 +1,6 @@
 #include "bridge.h"
 #include <QTest>
+#include <QTemporaryDir>
 #include <QSignalSpy>
 #include <selinux/selinux.h>
 
@@ -9,6 +10,61 @@ extern "C" int security_getenforce() { return liveMode; }
 class BridgeTest : public QObject {
     Q_OBJECT
 private slots:
+    void watchService() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("watch");
+        qputenv("TEST_WATCH", path.toUtf8());
+        qputenv("TEST_MODE", "success");
+        auto load = [](Bridge &bridge) {
+            bridge.request("overview", {}, {}, false, false);
+            QTRY_VERIFY(!bridge.busy());
+            bridge.request("watch", {}, "status", false, false);
+            QTRY_VERIFY(!bridge.busy());
+        };
+        {
+            Bridge bridge;
+            load(bridge);
+            QCOMPARE(bridge.watchService()["active"].toString(), "inactive");
+            bridge.request("watch", {}, "start", false, false);
+            bridge.cancel();
+            bridge.approve();
+            QVERIFY(!bridge.busy() && !QFile::exists(path));
+            bridge.request("watch", {}, "start", false, false);
+            bridge.approve();
+            QTRY_VERIFY(!bridge.busy());
+            QCOMPARE(bridge.watchService()["active"].toString(), "active");
+        }
+        Bridge next;
+        load(next);
+        QCOMPARE(next.watchService()["active"].toString(), "active");
+        next.request("watch", {}, "enable", false, false);
+        QCOMPARE(next.command(), "setempest watch enable --expect active disabled --json");
+        QFile state(path);
+        QVERIFY(state.open(QIODevice::WriteOnly));
+        state.write("inactive disabled\n");
+        state.close();
+        next.approve();
+        QTRY_VERIFY(!next.busy());
+        QVERIFY(next.failed() && next.report().contains("changed elsewhere"));
+        QCOMPARE(next.watchService()["active"].toString(), "inactive");
+        QCOMPARE(next.watchService()["startup"].toString(), "disabled");
+        QVERIFY(state.open(QIODevice::WriteOnly));
+        state.write("unknown enabled\n");
+        state.close();
+        next.request("watch", {}, "status", false, false);
+        QTRY_VERIFY(!next.busy());
+        QVERIFY(next.failed() && next.watchService().isEmpty());
+
+        qputenv("TEST_MODE", "no-watch");
+        Bridge older;
+        load(older);
+        QVERIFY(older.ready() && older.failed() && older.report().contains("Update"));
+        older.request("labels", {}, "all", false, true);
+        QTRY_VERIFY(!older.busy());
+        QVERIFY(!older.failed());
+    }
+
     void malformed() {
         qputenv("TEST_MODE", "malformed");
         Bridge bridge;
