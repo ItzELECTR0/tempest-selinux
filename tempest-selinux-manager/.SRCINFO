@@ -22,7 +22,7 @@ pkgbase = tempest-selinux-manager
 	source = sources.sha256
 	sha256sums = 7064d022bf48fd140bf176ad39de48fb55a16ad99545ed06ae223102f77d0aef
 	sha256sums = 8e3df438d7c63fa99aaf359c6ed56f57901d2b55edb613d5837cfd82c40a591b
-	sha256sums = 22e47d1d4bf2ef136d840caecd7cd11a7821bb8810891002e029605946de4c10
+	sha256sums = 8e30f7023e9cbb35ca2f7817b8f0a4f907164f64be1c3c745fee88d6630cc6f9
 
 pkgname = tempest-selinux-manager
 	depends = qt6-base

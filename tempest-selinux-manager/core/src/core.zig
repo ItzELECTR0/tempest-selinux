@@ -31,7 +31,9 @@ const Editor = extern struct {
         if (eq(action, "session")) {
             try self.add("session");
             try self.add("check");
-            if (eq(choice, "podman")) try self.add("--podman") else if (eq(choice, "user")) try self.add("--confined") else if (!eq(choice, "unconfined")) return error.InvalidProfile;
+            if (choice.len != 0) return error.InvalidProfile;
+            try self.add("--auto");
+            try self.add("--json");
             return;
         }
         const permanent = eq(action, "permanent");
@@ -91,6 +93,7 @@ const Editor = extern struct {
             try self.add("sync");
         } else return error.InvalidAction;
         if (preview) try self.add("--dry-run");
+        if (eq(action, "labels") or eq(action, "sync")) try self.add("--json");
     }
 };
 
@@ -141,9 +144,12 @@ test "review binds the draft until completion" {
 test "desktop operations never request root" {
     var e = Editor{};
     try std.testing.expect(tempest_plan(&e, "labels", "/tmp/One Wine", "wine", "", "", false, false));
-    try std.testing.expect(!e.admin and e.review and e.count == 4);
+    try std.testing.expect(!e.admin and e.review and e.count == 5);
     try std.testing.expect(tempest_plan(&e, "labels", "", "nvidia", "", "", false, true));
     try std.testing.expect(!e.admin and !e.review);
+    try std.testing.expect(tempest_plan(&e, "session", "", "", "", "", false, false));
+    try std.testing.expect(!e.admin and !e.review and e.count == 4);
+    try std.testing.expect(!tempest_plan(&e, "session", "", "user", "", "", false, false));
     try std.testing.expect(!tempest_plan(&e, "set", "--bad", "user", "", "", false, false));
     try std.testing.expect(!tempest_plan(&e, "run", "", "", "", "", false, false));
 }

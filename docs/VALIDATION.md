@@ -1,5 +1,29 @@
 # TEMPEST validation
 
+## Permanent login changes and manager tools
+
+- `make test` passed with Zig 0.18.0-dev.2038 and Qt 6.12.1. The fakeroot
+  fixture substituted the login table, user manager, readiness checks, system
+  commands and recovery directory. A stale manager rejected confirmation and
+  left recovery armed. Keeping the same target permanently cleared the trial.
+  A late recovery invocation left the permanent mapping in place.
+- The fixture checked permanent writes without a timer, failed writes and
+  failed effective lookup with both inherited and explicit previous mappings.
+  It rejected a stale review and a conflicting trial. The automatic session
+  check reported a stale manager, mismatched bus and inactive audio together.
+- The Qt bridge and offscreen UI used a fake CLI and authorization program.
+  The tests covered a reviewed permanent switch, cancellation, denied access,
+  older utilities, failed readback, rollback to inheritance, session results,
+  label counts and a blocked policy sync. The Tools pages were inspected
+  with mock data at desktop and minimum window sizes.
+- Both 0.0.1-1 packages built with `makepkg --check` in temporary trees.
+  Their source manifests and generated metadata matched the checkout.
+  Archive inspection found both CLI recovery units and the manager launcher.
+- These checks did not change live logins, labels, policy or enforcement.
+  Real timer expiry across boot, desktop authorization, Hyprland input and
+  confined sudo and doas still need a disposable login and independent
+  administrator in a matching SELinux guest.
+
 ## Container GPU access
 
 The [Podman procedure](SETUP.md#nvidia-transcoding-in-containers) targets

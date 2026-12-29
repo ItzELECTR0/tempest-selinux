@@ -15,6 +15,16 @@ The sidebar and Overview check the live enforcement mode every two seconds
 while the window is visible. Use **Refresh** for the full status, including
 the configured boot mode and active booleans.
 
+Open **Session** to check your running desktop, user services and message
+bus without administrator access. **Check again** repeats those checks.
+Inactive audio can mean that nothing is playing. If services have a different
+profile, save your work and restart to get a fresh user manager.
+
+Use **File labels** to check games or graphics devices before repairing them.
+Selecting a specific Wine runner limits discovery to that folder. Monitoring
+applies automatic repairs until stopped or the window closes. **Policy sync**
+has a separate preview and asks for approval before reloading the policy.
+
 In a terminal, start with these checks.
 
 ```powershell

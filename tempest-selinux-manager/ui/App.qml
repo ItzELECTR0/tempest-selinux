@@ -33,7 +33,7 @@ ApplicationWindow {
         "Check the desktop, user services and graphics devices together.",
         "Inspect or repair the labels used by games and graphics drivers.",
         "Choose how SELinux protects your account the next time you sign in.",
-        "Reconcile the installed TEMPEST policy with the running system.",
+        "Apply the installed policy to the running system.",
         "Personalize how TEMPEST looks for your account."]
     property var info: backend.snapshot
     property var items: info.booleans || []
@@ -43,7 +43,11 @@ ApplicationWindow {
     function request(action, name="", choice="", option=false, preview=false) {
         backend.request(action, name, choice, option, preview)
     }
-    function refresh() { request("overview") }
+    function refresh() {
+        if (page === 2 && info.tools === 1) sessionPage.check()
+        else request("overview")
+    }
+    onPageChanged: { notice = ""; showOutput = false }
     Component.onCompleted: refresh()
     Timer {
         interval: 2000
@@ -53,7 +57,7 @@ ApplicationWindow {
         onTriggered: backend.pollMode()
     }
     onClosing: event => { if (backend.busy) event.accepted = false }
-    Shortcut { sequences: [ StandardKey.Refresh ]; enabled: !root.inOptions && root.page !== 4 && !backend.busy && !reviewBox.opened; onActivated: root.refresh() }
+    Shortcut { sequences: [ StandardKey.Refresh ]; enabled: root.page <= 2 && !backend.busy && !reviewBox.opened; onActivated: root.refresh() }
     Connections {
         target: backend
         function onReview(action, summary) {
@@ -61,11 +65,11 @@ ApplicationWindow {
             reviewBox.open()
         }
         function onResult(action, success) {
-            root.showOutput = root.page !== 4 && (!success || (action !== "overview" && action !== "saved"))
+            root.showOutput = !success && (action === "overview" || action === "saved" || action === "boolean")
             if (success && (action === "boolean" || action === "syncApplied")) {
-                root.notice = action === "boolean" ? "Change verified. Saved values can be reloaded." : "Policy refreshed."
+                root.notice = action === "boolean" ? "Change verified. Saved values can be reloaded." : ""
                 messageTimer.restart()
-                root.refresh()
+                Qt.callLater(root.refresh)
             }
         }
     }
@@ -167,30 +171,31 @@ ApplicationWindow {
                     Words { text: root.pages[root.page]; size: 28 }
                     Words { text: root.subheads[root.page]; subtle: true; Layout.fillWidth: true }
                 }
-                Btn { visible: !root.inOptions && root.page !== 4; text: backend.busy ? "Working..." : "Refresh"; enabled: !backend.busy; onClicked: root.refresh() }
+                Btn { visible: root.page <= 2; text: backend.busy ? "Working…" : root.page === 2 ? "Check again" : "Refresh"; enabled: !backend.busy; onClicked: root.refresh() }
             }
             Words { text: root.notice; visible: text.length > 0; color: Theme.accentText }
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: root.inOptions ? 3 : root.page === 4 ? 4 : Math.min(root.page, 2)
+                currentIndex: root.page === 5 ? 3 : root.inOptions ? 5 : root.page
                 enabled: !backend.busy && (backend.ready || root.inOptions)
                 Overview { host: root }
                 Booleans { host: root }
+                Session { id: sessionPage; host: root }
                 Tools { host: root }
-                OptionsPage {}
                 Login { host: root }
+                OptionsPage {}
             }
             Panel {
                 visible: root.showOutput && backend.report.length > 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(root.height * 0.32, log.contentHeight + 76)
-                border.color: backend.failed ? Theme.error : Theme.outlineVariant
+                border.color: Theme.error
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 12
                     RowLayout {
-                        Words { text: backend.failed ? "Action unsuccessful" : "Command output"; color: backend.failed ? Theme.error : Theme.accentText; Layout.fillWidth: true }
+                        Words { text: "Action unsuccessful"; color: Theme.error; Layout.fillWidth: true }
                         Btn { text: "Dismiss"; flatStyle: true; implicitHeight: 26; onClicked: root.showOutput = false }
                     }
                     ScrollView {
@@ -231,7 +236,7 @@ ApplicationWindow {
             spacing: 18
             Words { text: "Review change"; size: 21 }
             Words { text: reviewBox.summary; Layout.fillWidth: true; lineHeight: 1.25 }
-            Words { visible: root.page !== 4; text: backend.command; Layout.fillWidth: true; font.family: "monospace"; size: 12; subtle: true }
+            Words { visible: root.page === 1; text: backend.command; Layout.fillWidth: true; font.family: "monospace"; size: 12; subtle: true }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 Btn { text: "Cancel"; onClicked: reviewBox.close() }

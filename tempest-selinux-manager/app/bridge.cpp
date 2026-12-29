@@ -23,20 +23,17 @@ Bridge::Bridge() {
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) reject(process.errorString());
     });
-    watcher.setProcessChannelMode(QProcess::MergedChannels);
-    connect(&watcher, &QProcess::readyReadStandardOutput, this, [this] {
-        watcherLog = (watcherLog + QString::fromUtf8(watcher.readAllStandardOutput())).right(2048);
-        emit updated();
-    });
+    watcher.setStandardOutputFile(QProcess::nullDevice());
+    watcher.setStandardErrorFile(QProcess::nullDevice());
     connect(&watcher, &QProcess::stateChanged, this, &Bridge::updated);
     connect(&watcher, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
-            watcherLog = watcher.errorString();
+            watcherLog = "The watcher could not start. Check the installed utilities.";
             emit updated();
         }
     });
     connect(&watcher, &QProcess::finished, this, [this] {
-        watcherLog += stopping ? "Watcher stopped." : "Watcher exited unexpectedly.";
+        watcherLog = stopping ? "Automatic repairs stopped." : "Monitoring stopped unexpectedly. Check your session and run a manual scan.";
         emit updated();
     });
 }
@@ -99,6 +96,10 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
     if (action == "watch" && watching()) return;
     current = action;
     selected.clear();
+    if (action == "session") checks.clear();
+    if ((action == "session" || action == "labels" || action == "watch" || action == "sync") &&
+        data.value("tools").toInt() != 1)
+        return reject("Update the TEMPEST utilities to use this tool.");
     if (action == "boolean") {
         for (const auto &row : data.value("booleans").toList()) {
             if (row.toMap().value("name").toString() == name) {
@@ -154,9 +155,13 @@ void Bridge::request(QString action, QString name, QString choice, bool option, 
     } else if (action == "watch") {
         summary = "Repair runtime labels now and on updates until stopped or the manager closes.";
     } else {
-        summary = "Apply SELinux label repairs for " + choice + ". These changes persist.";
+        const QString scope = choice == "all" ? "Steam and Wine" : choice == "nvidia" ? "NVIDIA devices" :
+                              choice == "steam" ? "Steam" : "Wine";
+        summary = "Repair file labels for " + scope + ". These changes persist.";
     }
     emit updated();
+    if ((action == "watch" || action == "labels") && !name.isEmpty())
+        summary += "\nOnly check the Wine runner at " + name;
     emit review(action, summary);
 }
 
@@ -263,6 +268,41 @@ void Bridge::reject(const QString &reason) {
     emit result(current, false);
 }
 
+bool Bridge::loadTool(const QJsonObject &doc, bool success) {
+    if (doc.value("schema").toInt() != 1 || doc.contains("failure")) return false;
+    if (current == "session") {
+        const QStringList profiles{"user", "unconfined", "podman"};
+        if (!profiles.contains(doc["profile"].toString())) return false;
+        for (auto key : {"manager", "bus", "audio", "graphics", "settings"})
+            if (doc.value(key).toString().isEmpty()) return false;
+        checks = doc.toVariantMap();
+        return true;
+    }
+    if (current == "sync") {
+        if (!success) return false;
+        output = editor.review ? "Policy reloaded. Check any temporary settings." :
+            "Preview complete. Sync will repair policy labels, install the packaged modules and reload the policy. Nothing has changed.";
+        return true;
+    }
+    const auto checked = doc["checked"].toInteger(-1);
+    if (checked < 0) return false;
+    if (arguments().at(1) == "nvidia") {
+        if (!success) return false;
+        output = checked == 0 ? "No NVIDIA devices found." :
+            QString("NVIDIA device labels verified (%1).").arg(checked);
+        return true;
+    }
+    const auto fixes = doc["fixes"].toInteger(-1);
+    const auto errors = doc["failures"].toInteger(-1);
+    if (fixes < 0 || fixes > checked || errors < 0 || (errors == 0) != success) return false;
+    output = checked == 0 && !errors ? "No eligible files found. Check the installation or runner folder." :
+        QString("Checked %1 items. ").arg(checked) +
+        (editor.review ? QString("Repaired %1.").arg(fixes) :
+         fixes ? QString("%1 %2 repair.").arg(fixes).arg(fixes == 1 ? "needs" : "need") : QString("No repairs needed."));
+    if (errors) output += QString(" Couldn’t process %1 items. Check file access and try again.").arg(errors);
+    return true;
+}
+
 void Bridge::done(int code, QProcess::ExitStatus status) {
     read();
     if (status != QProcess::NormalExit) return reject("Command interrupted. Refresh before retrying.");
@@ -275,25 +315,40 @@ void Bridge::done(int code, QProcess::ExitStatus status) {
             const auto reason = doc.value("failure").toString();
             if (current == "confirm" && (reason == "WrongManagerContext" || reason == "InactiveUnit" || reason == "LoginRequired"))
                 return reject("Trial still pending. Sign in with fresh user services and confirm before rollback. A restart may be needed.");
+            if (reason == "LoginNotReady" || reason == "NvidiaLabelMismatch")
+                return reject("Login checks failed. Check system labels and policy settings before switching.");
             mapping.clear();
             if (reason == "ProfileChanged" || reason == "AccountChanged")
                 return reject("Your saved profile or trial changed. Reload it and review again.");
-            if (reason == "LoginNotReady" || reason == "NvidiaLabelMismatch")
-                return reject("Login checks failed. Check system labels and policy settings before switching.");
             if (current == "inspect") return reject("Could not read your login settings. Check the installed policy and utilities.");
             return reject("Could not verify the saved profile. Reload it before signing out or trying again.");
         }
     }
-    if (code != 0) {
+    if (current == "session" || current == "labels" || current == "sync") {
+        const auto doc = QJsonDocument::fromJson(response).object();
+        if (!loadTool(doc, code == 0)) {
+            const auto reason = doc.value("failure").toString();
+            if (reason == "TrialPending") return reject("Finish the login trial before syncing the policy.");
+            if (reason == "PolicyHelperUnavailable") return reject("Install the matching TEMPEST policy package before syncing.");
+            if (reason == "NvidiaLabelMismatch") return reject("Some NVIDIA labels could not be verified. Repair the device labels and check again.");
+            if (reason == "BadRunner" || reason == "InvalidRunnerParent") return reject("Choose an existing Wine runner using its full path.");
+            if (current == "sync") return reject(editor.review ?
+                "Sync failed. Some changes may already be saved. Check the policy before restarting." :
+                "Preview failed. Check that the TEMPEST policy is installed and running.");
+            if (current == "session") return reject("Could not verify this desktop profile. Check SELinux status and sign in again.");
+            return reject("Could not verify the labels. Check file access and the installed policy.");
+        }
+        if (code != 0) return reject(output);
+    } else if (code != 0) {
         if (current == "overview") return reject("Could not load SELinux status. Check that tempest-selinux-utils provides /usr/bin/setempest and refresh.");
         return reject(QString::fromUtf8(response + diagnostic).trimmed() + "\nCommand failed. Check current state before retrying.");
     }
     if (current == "overview" || current == "saved") {
         if (!load()) return reject("Invalid status data. Check the installed TEMPEST utilities version.");
-    } else if (!profileRequest()) {
-        output = QString::fromUtf8(response + diagnostic).trimmed();
     }
-    const QString action = profileRequest() && arguments().contains("--dry-run") ? "profilePreview" : current == "sync" && editor.review ? "syncApplied" : current;
+    QString action = current;
+    if (profileRequest() && arguments().contains("--dry-run")) action = "profilePreview";
+    if (current == "sync" && editor.review) action = "syncApplied";
     tempest_finish(&editor, true);
     emit updated();
     emit result(action, true);

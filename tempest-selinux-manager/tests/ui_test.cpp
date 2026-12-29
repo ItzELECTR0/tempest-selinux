@@ -52,6 +52,23 @@ private slots:
         QTRY_VERIFY(!bridge.busy());
         QVERIFY(!bridge.failed());
         QVERIFY(login->property("message").toString().contains("permanently"));
+        window->resize(900, 620);
+        window->setProperty("page", 2);
+        QTRY_VERIFY(!bridge.session().isEmpty());
+        QVERIFY(!bridge.privileged() && bridge.failed());
+        QCOMPARE(bridge.session()["manager"].toString(), "WrongManagerContext");
+        window->setProperty("page", 3);
+        click("checkTool");
+        QTRY_VERIFY(!bridge.busy());
+        QVERIFY(!bridge.privileged() && bridge.report().contains("42") && bridge.report().contains("3"));
+        window->setProperty("page", 5);
+        click("checkTool");
+        QTRY_VERIFY(!bridge.busy());
+        QVERIFY(bridge.privileged() && bridge.report().contains("Preview complete"));
+        bridge.request("sync", {}, {}, false, false);
+        click("approveChange");
+        QTRY_VERIFY(!bridge.busy());
+        QVERIFY(bridge.failed() && bridge.report().contains("login trial"));
     }
 };
 

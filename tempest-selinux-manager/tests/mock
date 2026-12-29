@@ -7,6 +7,8 @@ if [[ $1 == --disable-internal-agent ]]; then
         cancel) exit 126 ;;
         deny) exit 127 ;;
     esac
+    if [[ "$*" == "policy sync --dry-run --json" ]]; then echo '{"schema":1}'; exit; fi
+    if [[ "$*" == "policy sync --json" ]]; then echo '{"schema":1,"failure":"TrialPending"}'; exit 1; fi
     if [[ $1 == profile ]]; then
         login=$(id -un)
         [[ $3 == "$login" && "$*" == *" --json" ]]
@@ -46,6 +48,14 @@ if [[ $1 == --disable-internal-agent ]]; then
     saved=true
     value=off
 else
+    if [[ "$*" == "session check --auto --json" ]]; then
+        echo '{"schema":1,"profile":"user","manager":"WrongManagerContext","bus":"ok","audio":"InactiveUnit","graphics":"skip","settings":"skip"}'
+        exit 1
+    fi
+    if [[ "$*" == "labels all --dry-run --json" ]]; then
+        echo '{"schema":1,"checked":42,"fixes":3,"failures":0}'
+        exit
+    fi
     [[ "$*" == "status --json" ]]
     saved=false
     value=unknown
