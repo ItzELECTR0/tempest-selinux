@@ -62,6 +62,7 @@ case $1 in
     show) if [[ $2 == tempest-profile-rollback.timer ]]; then echo waiting; else echo loaded; fi ;;
     list-timers) [[ -e armed ]] ;;
     --system) echo 123 ;;
+    --user) if [[ $3 == pipewire.service ]]; then echo 0; else echo 123; fi ;;
     *) exit 1 ;;
 esac
 MOCK
@@ -72,6 +73,14 @@ MOCK
 cat >mock-ps <<'MOCK'
 #!/usr/bin/bash
 cat manager
+MOCK
+cat >mock-id <<'MOCK'
+#!/usr/bin/bash
+echo user_u:user_r:user_t:s0
+MOCK
+cat >mock-busctl <<'MOCK'
+#!/usr/bin/bash
+if [[ $3 == status ]]; then echo "Label=$(cat manager)"; fi
 MOCK
 cat >mock-sestatus <<'MOCK'
 #!/usr/bin/bash
@@ -169,6 +178,8 @@ fakeroot ./test-profile policy sync --dry-run
 grep -Fxq -- --preview sync.calls
 profile set "$TEST_LOGIN" user --dry-run
 profile set "$TEST_LOGIN" unconfined --permanent --dry-run
+profile inspect "$TEST_LOGIN" --json >state.json
+expect=$(python3 -c 'import json; d=json.load(open("state.json")); assert d["mapping"] is None and d["pending"]=="none"; print(d["expect"])')
 [[ ! -e state ]]
 touch direct
 for fail in not-ready bad-effective fail-write; do
@@ -190,7 +201,10 @@ for fail in not-ready bad-label fail-arm fail-write bad-effective; do
     [[ $(wc -l <db) == 1 ]]
 done
 touch bad-label
-profile set "$TEST_LOGIN" user --repair
+profile set "$TEST_LOGIN" user --repair --expect "$expect" --json >state.json
+python3 -c 'import json; d=json.load(open("state.json")); assert d["mapping"]==dict(user="user_u",range="s0") and d["pending"]=="user" and d["previous"] is None'
+reject confirm "$TEST_LOGIN" --expect "$expect" --json >stale.json
+python3 -c 'import json; assert json.load(open("stale.json"))["failure"]=="ProfileChanged"'
 rm bad-label
 profile status
 if fakeroot ./test-profile policy sync --apply; then exit 1; fi
@@ -198,7 +212,10 @@ if fakeroot ./test-profile policy sync --apply; then exit 1; fi
 reject set "$TEST_LOGIN" unconfined --apply
 reject confirm other
 echo 'unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023' >manager
-reject confirm "$TEST_LOGIN"
+reject confirm "$TEST_LOGIN" --json >stale.json
+python3 -c 'import json; assert json.load(open("stale.json"))["failure"]=="WrongManagerContext"'
+if ./test-profile session check --auto --json >session.json; then exit 1; fi
+python3 -c 'import json; d=json.load(open("session.json")); assert d["manager"]=="WrongManagerContext" and d["bus"]=="StaleSessionUser" and d["audio"]=="InactiveUnit"'
 profile rollback "$TEST_LOGIN" --dry-run
 [[ $(wc -l <db) == 2 ]]
 profile recover --apply
@@ -218,6 +235,8 @@ cmp db initial
 clean
 profile set "$TEST_LOGIN" user --apply
 echo 'user_u:user_r:user_systemd_t:s0' >manager
+./test-profile session check --auto --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["profile"]=="user" and d["manager"]==d["bus"]=="ok" and d["graphics"]=="skip"'
+./test-profile labels nvidia --dry-run --json | python3 -c 'import json,sys; assert json.load(sys.stdin)["checked"]==0'
 profile confirm "$TEST_LOGIN" --dry-run
 [[ -e armed ]]
 profile confirm "$TEST_LOGIN"
@@ -238,7 +257,9 @@ touch bad-effective
 reject set "$TEST_LOGIN" unconfined --permanent
 rm bad-effective
 [[ -e armed ]]
-profile set "$TEST_LOGIN" unconfined --permanent
+expect=$(profile inspect "$TEST_LOGIN" --json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["previous"]["user"]=="user_u"; print(d["expect"])')
+profile set "$TEST_LOGIN" unconfined --permanent --expect "$expect" --json | python3 -c 'import json,sys; assert json.load(sys.stdin)["pending"]=="none"'
+reject set "$TEST_LOGIN" unconfined --permanent --expect "$expect"
 clean
 profile recover --apply
 cmp db initial

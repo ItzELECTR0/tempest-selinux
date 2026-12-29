@@ -8,7 +8,7 @@ const usage =
     \\
     \\Inspect
     \\  setempest status [--saved] [--json]
-    \\  setempest session check [--confined|--podman]
+    \\  setempest session check [--auto|--confined|--podman]
     \\  setempest bool list [--all] [--saved]
     \\  setempest bool NAME [--saved]
     \\
@@ -20,10 +20,13 @@ const usage =
     \\
     \\Login profiles
     \\  setempest profile list|status
+    \\  setempest profile inspect LOGIN --json
     \\  setempest profile set LOGIN unconfined|user|podman [--permanent] [--repair] [--dry-run]
     \\  setempest profile confirm LOGIN [--dry-run]
     \\  setempest profile rollback LOGIN [--dry-run]
     \\
+    \\Append --json to session check, labels, policy sync or profile edits.
+    \\Profile edits accept --expect TOKEN from profile inspect before --json.
     \\Actions apply immediately. Booleans persist unless you use --runtime.
     \\Use --dry-run to inspect changes. Watch monitors until stopped.
     \\Administrative actions request doas or sudo. Set TEMPEST_SU=sudo to prefer sudo.
@@ -58,18 +61,21 @@ pub fn capture(args: Args, buf: []u8) ![]const u8 {
     return std.mem.trim(u8, std.mem.sliceTo(buf, 0), " \r\n\t");
 }
 
-pub fn gpu(apply: bool) !void {
+pub fn gpu(apply: bool) !usize {
     if (apply and getuid() != 0) return error.AdministratorRequired;
     const nodes = [_]Z{ "/dev/nvidiactl", "/dev/nvidia-modeset", "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools", "/dev/nvidia0", "/dev/nvidia1", "/dev/nvidia2", "/dev/nvidia3", "/dev/nvidia4", "/dev/nvidia5", "/dev/nvidia6", "/dev/nvidia7" };
+    var checked: usize = 0;
     var issues: usize = 0;
     for (nodes) |node| {
         if (access(node, 0) != 0) continue;
+        checked += 1;
         if (apply) try command(&.{ "/usr/bin/restorecon", "-v", node }, null);
         command(&.{ "/usr/bin/matchpathcon", "-V", node }, null) catch {
             issues += 1;
         };
     }
     if (issues > 0) return error.NvidiaLabelMismatch;
+    return checked;
 }
 
 pub const Profile = struct {
@@ -85,27 +91,22 @@ pub const profiles = [_]Profile{
     .{ .name = "podman", .user = "tempest_podman_u", .range = "s0-s0:c0.c1023", .desktop = "tempest_podman_u:user_r:user_t:s0-s0:c0.c1023", .manager = "tempest_podman_u:user_r:user_systemd_t:s0-s0:c0.c1023" },
 };
 
-fn session(args: Args) !void {
-    if (getuid() == 0) return error.DesktopUserRequired;
-    const p = if (args.len == 0) profiles[0] else if (args.len != 1) return error.Usage else if (is(args[0], "--confined")) profiles[1] else if (is(args[0], "--podman")) profiles[2] else return error.Usage;
-    heading("Session checks");
+fn manager(p: Profile) !void {
     var buf: [4096]u8 = undefined;
-    const context = try capture(&.{ "/usr/bin/id", "-Z" }, &buf);
-    print("Desktop {s}\n", .{context});
-    if (!is(p.desktop, context)) return error.WrongDesktopContext;
     const info = try capture(&.{ "/usr/bin/busctl", "--user", "--no-pager", "status", "org.freedesktop.systemd1" }, &buf);
     var fields = std.mem.splitScalar(u8, info, '\n');
     while (fields.next()) |field| {
         if (std.mem.startsWith(u8, field, "Label=") and is(p.manager, field[6..])) break;
     } else return error.WrongManagerContext;
+}
+
+fn busService(p: Profile) !void {
     var bus: [262144]u8 = undefined;
     try command(&.{ "/usr/bin/busctl", "--user", "--no-pager", "list" }, &bus);
     try unit("dbus.service", p, true);
-    try unit("pipewire.service", p, true);
-    gpu(false) catch |err| {
-        if (!is(p.name, "unconfined")) return err;
-        print("Check GPU labels with setempest labels nvidia --dry-run.\n", .{});
-    };
+}
+
+fn compatibility(p: Profile) !void {
     if (is(p.name, "podman")) {
         try command(&.{ "/usr/bin/matchpathcon", "-V", "/usr/bin/podman", "/usr/bin/conmon" }, null);
         print("Check tempest_user_podman from an administrator console.\n", .{});
@@ -117,6 +118,52 @@ fn session(args: Args) !void {
             }
         }
     }
+}
+
+fn outcome(result: anyerror!void) ?anyerror {
+    result catch |err| return err;
+    return null;
+}
+
+fn session(args: Args) !void {
+    if (getuid() == 0) return error.DesktopUserRequired;
+    const auto = args.len == 1 and is(args[0], "--auto");
+    var p = if (args.len == 0 or auto) profiles[0] else if (args.len != 1) return error.Usage else if (is(args[0], "--confined")) profiles[1] else if (is(args[0], "--podman")) profiles[2] else return error.Usage;
+    heading("Session checks");
+    var buf: [4096]u8 = undefined;
+    const context = try capture(&.{ "/usr/bin/id", "-Z" }, &buf);
+    print("Desktop {s}\n", .{context});
+    if (auto) {
+        for (profiles) |item| {
+            if (is(item.desktop, context)) {
+                p = item;
+                break;
+            }
+        } else return error.WrongDesktopContext;
+    }
+    if (!is(p.desktop, context)) return error.WrongDesktopContext;
+
+    const services = outcome(manager(p));
+    const bus = outcome(busService(p));
+    const audio = outcome(unit("pipewire.service", p, true));
+    const graphics = gpu(false);
+    const settings = if (is(p.name, "user")) null else outcome(compatibility(p));
+    const gpu_error: ?anyerror = if (graphics) |_| null else |err| err;
+    if (gpu_error != null) print("Check GPU labels with setempest labels nvidia --dry-run.\n", .{});
+    try reply(.{
+        .schema = 1,
+        .profile = std.mem.span(p.name),
+        .manager = if (services) |err| @errorName(err) else "ok",
+        .bus = if (bus) |err| @errorName(err) else "ok",
+        .audio = if (audio) |err| @errorName(err) else "ok",
+        .graphics = if (graphics) |n| if (n == 0) "skip" else "ok" else |err| @errorName(err),
+        .settings = if (settings) |err| @errorName(err) else if (is(p.name, "user")) "skip" else "ok",
+    });
+    if (services) |err| return err;
+    if (bus) |err| return err;
+    if (audio) |err| if (err != error.InactiveUnit) return err;
+    if (gpu_error) |err| if (!is(p.name, "unconfined")) return err;
+    if (settings) |err| return err;
     print("Session contexts and bus verified.\n", .{});
 }
 
@@ -126,12 +173,11 @@ pub fn unit(name: Z, p: Profile, user: bool) !void {
     const number = try std.fmt.parseInt(u32, pid, 10);
     if (number == 0 and is(name, "pipewire.service")) {
         print("PipeWire inactive. Check audio separately.\n", .{});
-        return;
     }
     if (number == 0) return error.InactiveUnit;
     var buf: [4096]u8 = undefined;
     const path = try std.fmt.bufPrintSentinel(&pidbuf, "{d}", .{number}, 0);
-    const context = try capture(&.{ "/usr/bin/ps", "-p", path.ptr, "-o", "label=" }, &buf);
+    const context = try capture(&.{ "/usr/bin/ps", "-ww", "-p", path.ptr, "-o", "label=" }, &buf);
     print("{s} {s}\n", .{ name, context });
     if (user) {
         var fields = std.mem.splitScalar(u8, context, ':');
@@ -148,7 +194,7 @@ fn runtime(args: Args, watch: bool) !void {
         const apply = args.len == 1 or try applyFlag(args[1]);
         if (apply) try admin("labels", args);
         heading("NVIDIA labels");
-        return gpu(apply);
+        return reply(.{ .schema = 1, .checked = try gpu(apply) });
     }
     if (getuid() == 0) return error.DesktopUserRequired;
     var opts: labels.Options = .{ .apply = true, .watch = watch };
@@ -178,7 +224,23 @@ fn runtime(args: Args, watch: bool) !void {
 extern fn execv(Z, [*:null]const ?Z) c_int;
 extern fn fflush(?*anyopaque) c_int;
 
+// Reserve stdout for one structured reply. Keep subprocess diagnostics on stderr.
+pub var machine = false;
+var replied = false;
+extern var tool_json: c_int;
+
+pub fn reply(value: anytype) !void {
+    if (!machine) return;
+    const allocator = std.heap.c_allocator;
+    const bytes = try std.json.Stringify.valueAlloc(allocator, value, .{});
+    defer allocator.free(bytes);
+    replied = true;
+    if (std.c.printf("%.*s\n", @as(c_int, @intCast(bytes.len)), bytes.ptr) < 0 or fflush(null) != 0)
+        return error.OutputFailed;
+}
+
 pub fn heading(title: Z) void {
+    if (machine) return;
     _ = std.c.printf("TEMPEST   /   %s\n----------------------------------------\n", title);
     _ = fflush(null);
 }
@@ -190,11 +252,12 @@ pub fn admin(group: Z, args: Args) !void {
     else if (access("/usr/bin/doas", 1) == 0) "/usr/bin/doas" else "/usr/bin/sudo";
     if (access(tool, 1) != 0) return error.ElevationToolUnavailable;
     var argv: [24:null]?Z = @splat(null);
-    if (args.len + 3 > argv.len) return error.TooManyArguments;
+    if (args.len + 3 + @as(usize, @intFromBool(machine)) > argv.len) return error.TooManyArguments;
     argv[0] = tool;
     argv[1] = "/usr/bin/setempest";
     argv[2] = group;
     for (args, 3..) |arg, i| argv[i] = arg;
+    if (machine) argv[args.len + 3] = "--json";
     _ = execv(tool, &argv);
     return error.ElevationFailed;
 }
@@ -223,11 +286,21 @@ fn run(args: Args) !void {
 }
 
 pub fn main(init: std.process.Init.Minimal) u8 {
-    run(init.args.vector[1..]) catch |err| {
+    var args = init.args.vector[1..];
+    if (args.len > 1 and is(args[args.len - 1], "--json") and
+        (is(args[0], "profile") or is(args[0], "policy") or is(args[0], "session") or is(args[0], "labels")))
+    {
+        machine = true;
+        tool_json = 1;
+        args = args[0 .. args.len - 1];
+    }
+    run(args) catch |err| {
+        if (!replied) reply(.{ .schema = 1, .failure = @errorName(err) }) catch {};
         print("TEMPEST: {s}\n", .{@errorName(err)});
         if (err == error.Usage) print("{s}", .{usage});
         return 1;
     };
+    if (!replied) reply(.{ .schema = 1 }) catch return 1;
     return 0;
 }
 

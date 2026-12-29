@@ -296,6 +296,20 @@ Start a fresh login and user manager to use it. No confirmation is needed.
 If the same login is already trying that exact profile, this keeps it and
 cancels automatic rollback. Resolve any other pending trial first.
 
+### Results for clients
+
+`setempest status --json` advertises `tools: 1` for clients that need structured
+tool results. Append `--json` as the last argument to `session check --auto`,
+`labels`, `policy sync` or profile edits. Read the exit status and the schema 1
+object on stdout. Errors can include a `failure` code or individual check
+results. Diagnostics stay on stderr.
+
+`setempest profile inspect LOGIN --json` requires administrator access. It
+reports the UID, explicit `tempest` mapping (null means inherited), pending
+trial target (`none` or `other` when applicable) and prior mapping for that trial.
+Pass its `expect` value as one argument to `--expect` on a profile edit to reject
+a stale review. Successful edits return the updated state with `--json`.
+
 ## Development
 
 - The policy recipe exports the submodule commit to a private build tree, applies

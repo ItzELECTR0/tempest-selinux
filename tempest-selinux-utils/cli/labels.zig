@@ -228,6 +228,7 @@ pub fn reconcile(opts: *const Options, home: Path) !void {
         if (first or scan.fixes + scan.failures > 0)
             print("Checked {d}, {s} {d}, errors {d}\n", .{ scan.checked, if (opts.apply) "repaired" else "would repair", scan.fixes, scan.failures });
         if (!opts.watch) {
+            try @import("main.zig").reply(.{ .schema = 1, .checked = scan.checked, .fixes = scan.fixes, .failures = scan.failures });
             if (scan.failures > 0) return error.IncompleteScan;
             return;
         }

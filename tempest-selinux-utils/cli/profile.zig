@@ -183,7 +183,7 @@ fn prepare(trial: Trial, repair: bool) !void {
         print("Check setempest status. If the running policy is missing settings, preview setempest policy sync --dry-run before retrying.\n", .{});
         return error.LoginNotReady;
     }
-    try cli.gpu(repair);
+    _ = try cli.gpu(repair);
     var buf: [128]u8 = undefined;
     const linger = capture(&.{ "/usr/bin/loginctl", "show-user", trial.login, "-p", "Linger", "--value" }, &buf) catch "unknown";
     if (std.mem.eql(u8, linger, "unknown")) print("No login manager information. Check lingering before switching.\n", .{});
@@ -209,25 +209,68 @@ pub fn syncPolicy(apply: bool) !void {
     }
 }
 
+fn pending(dir: c_int, record: []u8) !?Trial {
+    return switch (profile_read(dir, record.ptr, record.len)) {
+        0 => null,
+        1 => try Trial.parse(std.mem.sliceTo(record, 0)),
+        else => error.RecoveryReadFailed,
+    };
+}
+
+// Bind a review to this account, its exact row (including inheritance), and
+// the recovery action. Never disclose another account's trial details here.
+fn snapshot(login: Z, uid: c_uint, row: ?Mapping, trial: ?Trial, expected: ?Z) !void {
+    const own = if (trial) |t| is(t.login, std.mem.span(login)) else false;
+    if (own and trial.?.uid != uid) return error.AccountChanged;
+    const target: []const u8 = if (own) std.mem.span(trial.?.target.name) else if (trial != null) "other" else "none";
+    const previous = if (own) trial.?.old else null;
+    const empty = Mapping{ .user = "", .range = "" };
+    const now = row orelse empty;
+    const old = previous orelse empty;
+    var buf: [4096]u8 = undefined;
+    const token = try std.fmt.bufPrint(&buf, "{d}|{s}|{s}|{s}|{s}|{s}", .{ uid, now.user, now.range, target, old.user, old.range });
+    if (expected) |value| {
+        if (!is(value, token)) return error.ProfileChanged;
+        return;
+    }
+    try cli.reply(.{ .schema = 1, .store = "tempest", .login = std.mem.span(login), .uid = uid, .mapping = row, .pending = target, .previous = previous, .expect = token });
+}
+
+fn inspect(dir: c_int, login: Z) !void {
+    var record: [4096]u8 = undefined;
+    var buf: [262144]u8 = undefined;
+    try snapshot(login, try account(login), try current(login, &buf), try pending(dir, &record), null);
+}
+
 pub fn run(args: Args) !void {
+    const inspecting = cli.machine and args.len == 2 and is(args[0], "inspect");
     const listing = args.len == 1 and is(args[0], "list");
     const recover = args.len == 2 and is(args[0], "recover") and is(args[1], "--apply");
     const status = args.len == 1 and is(args[0], "status");
     const confirm = args.len >= 2 and is(args[0], "confirm");
     const rollback = args.len >= 2 and is(args[0], "rollback");
     const set = args.len >= 3 and is(args[0], "set");
-    if (!listing and !set and !recover and !status and !confirm and !rollback) return error.Usage;
+    if (cli.machine and (listing or recover or status)) return error.Usage;
+    if (inspecting) _ = try account(args[1]);
+    if (!inspecting and !listing and !set and !recover and !status and !confirm and !rollback) return error.Usage;
     var apply = true;
     var explicit = false;
     var repair = false;
     var permanent = false;
+    var expected: ?Z = null;
     if (set or confirm or rollback) {
         if (set) _ = try named(std.mem.span(args[2]));
-        for (args[if (set) @as(usize, 3) else 2..]) |arg| {
+        var i: usize = if (set) 3 else 2;
+        while (i < args.len) : (i += 1) {
+            const arg = args[i];
             if (is(arg, "--repair") and set and !repair) {
                 repair = true;
             } else if (is(arg, "--permanent") and set and !permanent) {
                 permanent = true;
+            } else if (is(arg, "--expect") and expected == null and i + 1 < args.len) {
+                i += 1;
+                if (!std.ascii.isDigit(args[i][0])) return error.Usage;
+                expected = args[i];
             } else if (!explicit) {
                 apply = try cli.applyFlag(arg);
                 explicit = true;
@@ -244,52 +287,64 @@ pub fn run(args: Args) !void {
     defer if (dir >= 0) {
         _ = close(dir);
     };
+    if (inspecting) return inspect(dir, args[1]);
     var record: [4096]u8 = undefined;
-    switch (profile_read(dir, &record, record.len)) {
-        0 => {
-            if (recover) return disarm();
-            if (status) return print("No pending profile change.\n", .{});
-            if (!set) return error.NoPendingTrial;
-        },
-        1 => {
-            const trial = try Trial.parse(record[0..std.mem.indexOfScalar(u8, &record, 0).?]);
+    const active = try pending(dir, &record);
+    if (recover) return if (active) |trial| trial.restore(dir) else disarm();
+    if (status) {
+        if (active) |trial| {
             trial.describe(false);
-            if (recover) return trial.restore(dir);
-            if (status) return command(&.{ "/usr/bin/systemctl", "list-timers", "--all", "--no-pager", timer }, null);
-            if (set) {
-                if (!permanent or !is(trial.login, std.mem.span(args[1])) or !is(trial.target.name, std.mem.span(args[2]))) {
-                    print("Resolve the pending trial first. Check setempest profile status.\n", .{});
-                    return error.TrialPending;
-                }
-                try trial.checkAccount();
-                try trial.verify();
-                try prepare(trial, repair and apply);
-                if (!apply) return print("Dry run. Keep this mapping permanently and cancel automatic rollback.\n", .{});
-                try trial.checkAccount();
-                try trial.verify();
-                try finish(dir);
-                return print("Kept the mapping for {s} permanently. Automatic rollback cancelled. Start a fresh login and user manager.\n", .{trial.login});
-            }
-            if (!is(trial.login, std.mem.span(args[1]))) return error.WrongLogin;
-            if (confirm) return trial.confirm(dir, apply) catch |err| {
-                if (err != error.TimerCleanupFailed and err != error.RecoveryCleanupFailed) {
-                    print("Trial NOT confirmed. Automatic rollback is still pending. Check setempest profile status.\n", .{});
-                    if (err == error.WrongManagerContext or err == error.LoginRequired or err == error.InactiveUnit)
-                        print("Sign in as {s} with a fresh user manager and retry before expiry. Lingering may require a reboot.\nTo keep this mapping without testing the session, use setempest profile set {s} {s} --permanent. This removes automatic recovery.\n", .{ trial.login, trial.login, trial.target.name });
-                }
-                return err;
-            };
-            if (!apply) return print("Dry run. The previous mapping would be restored.\n", .{});
-            return trial.restore(dir);
-        },
-        else => return error.RecoveryReadFailed,
+            return command(&.{ "/usr/bin/systemctl", "list-timers", "--all", "--no-pager", timer }, null);
+        }
+        return print("No pending profile change.\n", .{});
     }
-
     const login = args[1];
     const uid = try account(login);
-    const target = try named(std.mem.span(args[2]));
     var buf: [262144]u8 = undefined;
-    const trial = Trial{ .login = login, .uid = uid, .old = try current(login, &buf), .target = target };
+    const row = if (expected != null or (set and active == null)) try current(login, &buf) else null;
+    if (expected != null) try snapshot(login, uid, row, active, expected);
+    if (active) |trial| {
+        try resolve(dir, trial, args, apply, permanent, repair);
+    } else {
+        if (!set) return error.NoPendingTrial;
+        try change(dir, .{ .login = login, .uid = uid, .old = row, .target = try named(std.mem.span(args[2])) }, apply, permanent, repair);
+    }
+    if (cli.machine) inspect(dir, login) catch return error.ProfileReadbackFailed;
+}
+
+fn resolve(dir: c_int, trial: Trial, args: Args, apply: bool, permanent: bool, repair: bool) !void {
+    const set = is(args[0], "set");
+    const confirm = is(args[0], "confirm");
+    trial.describe(false);
+    if (set) {
+        if (!permanent or !is(trial.login, std.mem.span(args[1])) or !is(trial.target.name, std.mem.span(args[2]))) {
+            print("Resolve the pending trial first. Check setempest profile status.\n", .{});
+            return error.TrialPending;
+        }
+        try trial.checkAccount();
+        try trial.verify();
+        try prepare(trial, repair and apply);
+        if (!apply) return print("Dry run. Keep this mapping permanently and cancel automatic rollback.\n", .{});
+        try trial.checkAccount();
+        try trial.verify();
+        try finish(dir);
+        return print("Kept the mapping for {s} permanently. Automatic rollback cancelled. Start a fresh login and user manager.\n", .{trial.login});
+    }
+    if (!is(trial.login, std.mem.span(args[1]))) return error.WrongLogin;
+    if (confirm) return trial.confirm(dir, apply) catch |err| {
+        if (err != error.TimerCleanupFailed and err != error.RecoveryCleanupFailed) {
+            print("Trial NOT confirmed. Automatic rollback is still pending. Check setempest profile status.\n", .{});
+            if (err == error.WrongManagerContext or err == error.LoginRequired or err == error.InactiveUnit)
+                print("Sign in as {s} with a fresh user manager and retry before expiry. Lingering may require a reboot.\nTo keep this mapping without testing the session, use setempest profile set {s} {s} --permanent. This removes automatic recovery.\n", .{ trial.login, trial.login, trial.target.name });
+        }
+        return err;
+    };
+    if (!apply) return print("Dry run. The previous mapping would be restored.\n", .{});
+    return trial.restore(dir);
+}
+
+fn change(dir: c_int, trial: Trial, apply: bool, permanent: bool, repair: bool) !void {
+    const login = trial.login;
     trial.describe(permanent);
     if (same(trial.old, trial.proposed())) {
         try trial.verify();

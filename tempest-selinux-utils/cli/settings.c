@@ -120,6 +120,7 @@ int list_settings(int json, int all, int read_saved, const char *only) {
         int config, enabled = is_selinux_enabled(), live = security_getenforce();
         char *type = NULL, *context = NULL;
         json_object_object_add(doc, "schema", json_object_new_int(1));
+        json_object_object_add(doc, "tools", json_object_new_int(1));
         field(doc, "mode", enabled == 0 ? "disabled" : live < 0 ? "unknown" : mode(live));
         field(doc, "configured", selinux_getenforcemode(&config) ? "unknown" : mode(config));
         field(doc, "store", selinux_getpolicytype(&type) ? "unknown" : type);

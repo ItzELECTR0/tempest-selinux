@@ -15,7 +15,7 @@ sha256sums=('0b59eeb41adb0d9d25b69f7d0a5f5520183c49454bf90c968dad0e73233416a7'
             'ecaff930dd070d102e1bf9b9c5604ebb1b6b6afd525a63bbf84da96714f6f0d8'
             '26e638b17c7e15e1f9b59b53370a20e6cb2f8b6af0c5c7baeaaa5e09ba393c1f'
             '78dab77574387752f0326b116d336bc52655d02576db8f1eb105811f822ff175'
-            'b5c679f775c78d08af636e234674863fe2e86a98275f996bf5edaf9bb881f18f')
+            'ee3fb47fa7eea7d83417bbf65bf4792789e87d54963f1ee9ed0bbb8c0624763d')
 prepare() {
     (cd "$startdir" && sha256sum --strict -c "$srcdir/sources.sha256")
     mkdir -p cli

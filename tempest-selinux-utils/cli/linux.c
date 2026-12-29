@@ -191,6 +191,8 @@ unsigned account_uid(const char *name) {
     return pw && !strcmp(pw->pw_name, name) ? pw->pw_uid : 0;
 }
 
+int tool_json;
+
 // Return 0 on success. A non-null buffer requests bounded stdout capture.
 int invoke(const char *const *argv, char *out, size_t size) {
     int fds[2];
@@ -202,6 +204,7 @@ int invoke(const char *const *argv, char *out, size_t size) {
             if (dup2(fds[1], STDOUT_FILENO) < 0) _exit(126);
             close(fds[1]);
         }
+        if (tool_json && !out && dup2(STDERR_FILENO, STDOUT_FILENO) < 0) _exit(126);
         setenv("LC_ALL", "C", 1);
         execv(argv[0], (char *const *)argv);
         perror(argv[0]);
